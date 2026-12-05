@@ -154,6 +154,7 @@ class SwarmCoordinator:
             item["title"],
             description=item["prompt"],
             priority=item["priority"],
+            parent_task_id=parent_id,
         )
         task_id = task["task_id"]
         agent_id = item["agent"]
@@ -301,7 +302,9 @@ class SwarmCoordinator:
             self.store.transition(
                 parent_id, "REVIEW", result=final_response.content
             )
-            final_status = "COMPLETED" if sentinel_passed else "NEEDS_REVISION"
+            final_status = (
+                "COMPLETED" if sentinel_passed and not failed else "NEEDS_REVISION"
+            )
             self.store.transition(parent_id, final_status)
             return {
                 "task_id": parent_id,
