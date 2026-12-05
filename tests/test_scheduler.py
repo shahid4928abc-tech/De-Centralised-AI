@@ -9,8 +9,9 @@ from aether.providers.base import ModelResponse
 
 
 class SchedulerRouter:
-    def __init__(self, fail_agent=None):
+    def __init__(self, fail_agent=None, review_verdict="VERDICT: PASS"):
         self.fail_agent = fail_agent
+        self.review_verdict = review_verdict
         self.calls = []
 
     def generate(self, request, provider_name="ollama"):
@@ -29,6 +30,8 @@ class SchedulerRouter:
                 "limitations": "",
                 "help_request": None,
             })
+        elif request.purpose == "task_review":
+            content = self.review_verdict + "\nChecked task evidence and requirements."
         else:
             content = "OK"
         return ModelResponse(
@@ -81,16 +84,26 @@ class SchedulerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.add_dependency(a["task_id"], a["task_id"])
 
-    def test_scheduler_balances_and_runs_independent_tasks(self):
+    def test_scheduler_balances_and_sentinel_reviews_independent_tasks(self):
         for i in range(4):
             self.task(f"Task {i}", 10 - i)
         result = self.coordinator.run_scheduler(max_tasks=4)
         self.assertEqual(len(result["dispatched"]), 4)
         self.assertEqual(len(result["results"]), 4)
-        self.assertEqual({r["status"] for r in result["results"]}, {"REVIEW"})
+        self.assertEqual(
+            {r["status"] for r in result["results"]}, {"REVIEW_APPROVED"}
+        )
         assigned = {t["assigned_agent"] for t in result["dispatched"]}
         self.assertEqual(assigned, {"ATLAS", "FORGE"})
+        self.assertIn(("SENTINEL", "task_review"), self.router.calls)
         self.assertEqual(self.store.list_tasks("PENDING"), [])
+
+    def test_sentinel_revision_keeps_task_out_of_approved_state(self):
+        task = self.task("Needs review")
+        self.router.review_verdict = "VERDICT: REVISE"
+        result = self.coordinator.run_scheduler(max_tasks=1)
+        self.assertEqual(result["results"][0]["status"], "NEEDS_REVISION")
+        self.assertEqual(self.store.get_task(task["task_id"])["status"], "NEEDS_REVISION")
 
     def test_failed_prerequisite_keeps_dependent_pending(self):
         prerequisite = self.task("Prerequisite")

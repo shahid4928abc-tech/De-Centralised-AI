@@ -112,3 +112,9 @@ The scheduler prioritizes pending tasks, balances them across ATLAS and FORGE,
 and runs independent work concurrently. Dependencies are persisted and cycle
 checked. A dependent task waits until its prerequisite is explicitly approved
 and completed. See [scheduler documentation](docs/scheduler.md).
+
+
+Successful scheduled worker results are independently checked by SENTINEL.
+A passing review moves a task to REVIEW_APPROVED, but only an explicit human
+completion action makes it COMPLETED and unlocks dependent tasks. Manually
+executed tasks can be reviewed with `--review-task TASK_ID`.

@@ -652,3 +652,101 @@ class SwarmCoordinator:
             "ready_remaining": ready,
             "limit_reached": remaining == 0,
         }
+
+
+    def review_assigned_task(self, task_id: str) -> dict:
+        """Run SENTINEL review on one worker result; never auto-complete it."""
+        task = self.store.get_task(task_id)
+        if task is None:
+            raise KeyError(task_id)
+        if task["status"] != "REVIEW":
+            raise CoordinationError("Only tasks in REVIEW can be sent to SENTINEL.")
+        evidence = task.get("result") or ""
+        if not evidence.strip():
+            raise CoordinationError("Task has no result to review.")
+        prompt = (
+            f"Task: {task['title']}\n"
+            f"Instructions: {task['description']}\n\n"
+            f"Worker result:\n{evidence}\n\n"
+            "Independently inspect the result for correctness, completeness, "
+            "unsupported claims, safety, and whether it satisfies the task. "
+            "Do not claim to have executed tests or checked external sources. "
+            "Your first line MUST be exactly VERDICT: PASS or VERDICT: REVISE. "
+            "Use REVISE if evidence is insufficient or material issues remain. "
+            "Explain concrete reasons and any required corrections."
+        )
+        response = self._call(
+            "SENTINEL", task_id, "task_review", prompt, 1800
+        )
+        self.store.add_artifact(
+            task_id, "sentinel-review.md", response.content, "text/markdown"
+        )
+        self.store.add_message(
+            "SENTINEL", "NEXUS", "TASK_REVIEW",
+            response.content, task_id=task_id
+        )
+        passed = review_approved(response.content)
+        status = "REVIEW_APPROVED" if passed else "NEEDS_REVISION"
+        self.store.transition(task_id, status)
+        return {
+            "task_id": task_id,
+            "status": status,
+            "review": response.content,
+        }
+
+    def run_scheduler(self, max_tasks: int = 20) -> dict:
+        """Run ready task waves and validate every result with SENTINEL."""
+        if not 1 <= max_tasks <= 100:
+            raise ValueError("max_tasks must be between 1 and 100.")
+        dispatched = []
+        results = []
+        remaining = max_tasks
+        while remaining > 0:
+            batch_size = min(self.settings.max_concurrent_tasks, remaining)
+            batch = self.store.schedule_ready_tasks(
+                tuple(sorted(WORKER_ROLES)), limit=batch_size
+            )
+            if not batch:
+                break
+            dispatched.extend(batch)
+            with ThreadPoolExecutor(max_workers=min(batch_size, len(batch))) as pool:
+                futures = {
+                    pool.submit(
+                        self.execute_assigned_task, task["task_id"],
+                        task["assigned_agent"],
+                    ): task for task in batch
+                }
+                batch_results = []
+                for future in as_completed(futures):
+                    task = futures[future]
+                    try:
+                        batch_results.append(future.result())
+                    except Exception as exc:
+                        batch_results.append({
+                            "task_id": task["task_id"],
+                            "agent": task["assigned_agent"],
+                            "status": "FAILED",
+                            "error": str(exc),
+                        })
+            for item in batch_results:
+                if item["status"] == "REVIEW":
+                    try:
+                        review = self.review_assigned_task(item["task_id"])
+                        item["status"] = review["status"]
+                        item["sentinel_review"] = review["review"]
+                    except Exception as exc:
+                        item["review_error"] = str(exc)
+                        item["status"] = "REVIEW"
+                results.append(item)
+            remaining -= len(batch)
+        pending = self.store.list_tasks("PENDING")
+        blocked = self.store.get_blocked_tasks()
+        blocked_ids = {item["task_id"] for item in blocked}
+        ready = [task for task in pending if task["task_id"] not in blocked_ids]
+        return {
+            "dispatched": dispatched,
+            "results": results,
+            "blocked": blocked,
+            "ready_remaining": ready,
+            "limit_reached": remaining == 0 and bool(ready),
+        }

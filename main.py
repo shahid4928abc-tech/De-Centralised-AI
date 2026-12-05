@@ -40,6 +40,7 @@ def main() -> None:
     parser.add_argument("--priority", type=int, default=0, help="Task priority")
     parser.add_argument("--add-dependency", metavar="TASK_ID", help="Task that must wait")
     parser.add_argument("--depends-on", metavar="TASK_ID", help="Prerequisite task ID")
+    parser.add_argument("--review-task", metavar="TASK_ID", help="Send a worker result to SENTINEL")
     parser.add_argument("--approve-task", metavar="TASK_ID", help="Approve a reviewed task")
     parser.add_argument("--complete-task", metavar="TASK_ID", help="Mark an approved task complete")
     parser.add_argument("--list-tasks", action="store_true", help="List stored tasks")
@@ -72,6 +73,14 @@ def main() -> None:
         if not args.depends_on:
             parser.error("--add-dependency requires --depends-on")
         print(json.dumps(store.add_dependency(args.add_dependency, args.depends_on), indent=2))
+        return
+    if args.review_task:
+        try:
+            coordinator = routed_coordinator(settings, store, args.provider, args.routes)
+            result = coordinator.review_assigned_task(args.review_task)
+        except Exception as exc:
+            raise SystemExit(f"Task review failed: {exc}") from exc
+        print(json.dumps(result, indent=2, ensure_ascii=False))
         return
     if args.approve_task:
         task = store.get_task(args.approve_task)
