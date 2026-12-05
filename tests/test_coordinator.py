@@ -75,6 +75,28 @@ class CoordinatorTests(unittest.TestCase):
         self.assertIn(("ATLAS", "manual"), providers)
         self.assertIn(("FORGE", "ollama"), providers)
 
+
+    def test_sentinel_revision_blocks_completion(self):
+        class RevisionRouter(FakeRouter):
+            def generate(self, request, provider_name="ollama"):
+                if request.agent_id == "SENTINEL":
+                    return ModelResponse(
+                        task_id=request.task_id, provider=provider_name,
+                        model="fake", content="VERDICT: REVISE\\nEvidence needs verification."
+                    )
+                return super().generate(request, provider_name)
+
+        coordinator = SwarmCoordinator(
+            router=RevisionRouter(), store=self.store, settings=self.settings
+        )
+        result = coordinator.run("Check a result that needs more evidence")
+        self.assertEqual(result["status"], "NEEDS_REVISION")
+        self.assertEqual(self.store.get_task(result["task_id"])["status"], "NEEDS_REVISION")
+        for worker in result["workers"]:
+            self.assertEqual(
+                self.store.get_task(worker["task_id"])["status"], "NEEDS_REVISION"
+            )
+
     def test_empty_objective_is_rejected(self):
         with self.assertRaises(ValueError):
             self.coordinator.run(" ")
