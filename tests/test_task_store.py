@@ -1,0 +1,59 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from aether.memory.task_store import TaskStore
+
+
+class TaskStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = str(Path(self.temp_dir.name) / "aether.db")
+        self.store = TaskStore(self.db_path)
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def test_task_lifecycle_and_persistence(self):
+        task = self.store.create_task("Research providers", priority=2)
+        task_id = task["task_id"]
+        self.assertEqual(task["status"], "PENDING")
+
+        task = self.store.assign_task(task_id, "atlas")
+        self.assertEqual(task["assigned_agent"], "ATLAS")
+        self.assertEqual(task["status"], "ASSIGNED")
+
+        task = self.store.transition(task_id, "RUNNING")
+        self.assertEqual(task["status"], "RUNNING")
+
+        task = self.store.transition(task_id, "REVIEW", result="Findings ready")
+        self.assertEqual(task["result"], "Findings ready")
+
+        task = self.store.transition(task_id, "COMPLETED")
+        self.assertEqual(task["status"], "COMPLETED")
+        self.assertEqual(self.store.get_task(task_id)["status"], "COMPLETED")
+
+    def test_invalid_transition_is_rejected(self):
+        task = self.store.create_task("Do not skip states")
+        with self.assertRaises(ValueError):
+            self.store.transition(task["task_id"], "COMPLETED")
+
+    def test_messages_and_artifacts_are_persisted(self):
+        task = self.store.create_task("Prepare report")
+        task_id = task["task_id"]
+        self.store.add_message("ATLAS", "NEXUS", "FINDING", "Evidence collected", task_id)
+        self.store.add_artifact(task_id, "findings.txt", "Evidence details")
+        self.assertEqual(len(self.store.get_messages(task_id)), 1)
+        self.assertEqual(self.store.get_artifacts(task_id)[0]["name"], "findings.txt")
+
+    def test_missing_task_raises(self):
+        with self.assertRaises(KeyError):
+            self.store.assign_task("missing", "FORGE")
+
+    def test_blank_task_title_is_rejected(self):
+        with self.assertRaises(ValueError):
+            self.store.create_task("  ")
+
+
+if __name__ == "__main__":
+    unittest.main()
