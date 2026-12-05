@@ -81,3 +81,18 @@ provider-specific cost tracking is implemented.
 - Model output is data, not permission to execute commands or take external
   actions.
 - Agent-generated proposals require human approval before becoming tasks.
+
+
+## Assigned agent execution
+
+After approving a proposal or creating a task, assign it to a worker and
+explicitly start execution:
+
+```powershell
+python main.py --assign-task TASK_ID --agent ATLAS
+python main.py --work-task TASK_ID --agent ATLAS
+python main.py --show-task TASK_ID
+```
+
+Worker output is saved and moved to REVIEW, not automatically marked complete.
+See [assigned agent execution](docs/assigned-agent-execution.md).

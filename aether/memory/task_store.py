@@ -342,3 +342,23 @@ class TaskStore:
             if cursor.rowcount != 1:
                 raise ValueError("Proposal is missing or is no longer pending.")
         return self.get_proposal(proposal_id)
+
+
+    def start_assigned_task(self, task_id: str, agent_id: str) -> dict | None:
+        """Atomically move an assigned task to RUNNING for its assigned agent."""
+        agent_id = agent_id.strip().upper()
+        if not agent_id:
+            raise ValueError("Agent ID cannot be empty.")
+        with self._connection() as db:
+            cursor = db.execute(
+                """UPDATE tasks SET status = 'RUNNING', updated_at = ?
+                   WHERE task_id = ? AND UPPER(assigned_agent) = ?
+                   AND status = 'ASSIGNED'""",
+                (now_utc(), task_id, agent_id),
+            )
+            if cursor.rowcount != 1:
+                return None
+            row = db.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+        return dict(row) if row else None

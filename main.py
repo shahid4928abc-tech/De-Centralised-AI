@@ -39,6 +39,7 @@ def main() -> None:
     parser.add_argument("--list-tasks", action="store_true", help="List stored tasks")
     parser.add_argument("--show-task", metavar="TASK_ID", help="Show a task with its messages and artifacts")
     parser.add_argument("--assign-task", metavar="TASK_ID", help="Assign a task")
+    parser.add_argument("--work-task", metavar="TASK_ID", help="Execute a task assigned to --agent")
     parser.add_argument("--agent", help="Agent ID for task or mailbox operation")
     parser.add_argument("--inbox", metavar="AGENT", help="Show pending messages for an agent")
     parser.add_argument("--claim-message", metavar="MESSAGE_ID", help="Claim a message for --agent")
@@ -62,8 +63,7 @@ def main() -> None:
 
     store = TaskStore(settings.database_path)
     if args.create_task:
-        task = store.create_task(args.create_task, args.description, args.priority)
-        print(json.dumps(task, indent=2))
+        print(json.dumps(store.create_task(args.create_task, args.description, args.priority), indent=2))
         return
     if args.list_tasks:
         print(json.dumps(store.list_tasks(), indent=2))
@@ -78,6 +78,16 @@ def main() -> None:
         if not args.agent:
             parser.error("--assign-task requires --agent")
         print(json.dumps(store.assign_task(args.assign_task, args.agent), indent=2))
+        return
+    if args.work_task:
+        if not args.agent:
+            parser.error("--work-task requires --agent")
+        try:
+            coordinator = routed_coordinator(settings, store, args.provider, args.routes)
+            result = coordinator.execute_assigned_task(args.work_task, args.agent)
+        except Exception as exc:
+            raise SystemExit(f"Task execution failed: {exc}") from exc
+        print(json.dumps(result, indent=2, ensure_ascii=False))
         return
     if args.inbox:
         print(json.dumps(store.get_inbox(args.inbox, include_claimed=True), indent=2))
@@ -116,19 +126,15 @@ def main() -> None:
         return
     if args.discover_work:
         try:
-            coordinator = routed_coordinator(
-                settings, store, args.provider, args.routes
-            )
+            coordinator = routed_coordinator(settings, store, args.provider, args.routes)
             result = coordinator.discover_work(args.discover_work)
-        except (ConfigError, Exception) as exc:
+        except Exception as exc:
             raise SystemExit(f"Work discovery failed: {exc}") from exc
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return
     if args.run_objective:
         try:
-            coordinator = routed_coordinator(
-                settings, store, args.provider, args.routes
-            )
+            coordinator = routed_coordinator(settings, store, args.provider, args.routes)
             result = coordinator.run(args.run_objective)
         except Exception as exc:
             raise SystemExit(f"Swarm failed: {exc}") from exc
