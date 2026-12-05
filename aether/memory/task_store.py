@@ -476,3 +476,25 @@ class TaskStore:
                     assigned.append(dict(row))
                     loads[agent] += 1
         return assigned
+
+
+    def retry_failed_task(self, task_id: str) -> dict:
+        """Return a failed task to PENDING after an operator-requested retry."""
+        with self._connection() as db:
+            cursor = db.execute(
+                """UPDATE tasks
+                   SET status = 'PENDING', assigned_agent = NULL,
+                       result = NULL, error = NULL, updated_at = ?
+                   WHERE task_id = ? AND status = 'FAILED'""",
+                (now_utc(), task_id),
+            )
+            if cursor.rowcount != 1:
+                task = db.execute(
+                    "SELECT status FROM tasks WHERE task_id = ?", (task_id,)
+                ).fetchone()
+                if task is None:
+                    raise KeyError(task_id)
+                raise ValueError(
+                    f"Only FAILED tasks can be retried; current status is {task['status']}."
+                )
+        return self.get_task(task_id)

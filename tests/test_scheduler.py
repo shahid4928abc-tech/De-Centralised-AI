@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from aether.core.config import Settings
-from aether.core.coordinator import SwarmCoordinator
+from aether.core.coordinator import CoordinationError, SwarmCoordinator
 from aether.memory.task_store import TaskStore
 from aether.providers.base import ModelResponse
 
@@ -38,6 +38,21 @@ class SchedulerRouter:
             task_id=request.task_id, provider=provider_name,
             model="fake", content=content,
         )
+
+
+class DownProvider:
+    def health_check(self):
+        from aether.providers.base import ProviderHealth
+        return ProviderHealth(
+            provider="ollama", available=False, detail="not reachable"
+        )
+
+
+class DownRouter(SchedulerRouter):
+    providers = {"ollama": DownProvider()}
+
+    def health(self):
+        return {"ollama": False}
 
 
 class SchedulerTests(unittest.TestCase):
@@ -123,6 +138,23 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(len(result["dispatched"]), 2)
         self.assertEqual(len(result["ready_remaining"]), 3)
         self.assertTrue(result["limit_reached"])
+
+    def test_scheduler_preflight_does_not_claim_tasks_when_provider_is_down(self):
+        task = self.task("Keep pending when Ollama is down")
+        coordinator = SwarmCoordinator(
+            router=DownRouter(), store=self.store, settings=self.settings
+        )
+        with self.assertRaises(CoordinationError):
+            coordinator.run_scheduler(max_tasks=1)
+        self.assertEqual(self.store.get_task(task["task_id"])["status"], "PENDING")
+
+    def test_failed_task_can_be_retried_without_stale_assignment_or_error(self):
+        task = self.task("Retry me")
+        self.store.transition(task["task_id"], "FAILED", error="offline")
+        retried = self.store.retry_failed_task(task["task_id"])
+        self.assertEqual(retried["status"], "PENDING")
+        self.assertIsNone(retried["assigned_agent"])
+        self.assertIsNone(retried["error"])
 
     def test_task_cannot_add_dependency_after_assignment(self):
         first = self.task("First")

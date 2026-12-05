@@ -698,6 +698,28 @@ class SwarmCoordinator:
         """Run ready task waves and validate every result with SENTINEL."""
         if not 1 <= max_tasks <= 100:
             raise ValueError("max_tasks must be between 1 and 100.")
+        # Never claim work that cannot be executed. The manual provider is an
+        # import adapter, not an inference backend, even though it is "available".
+        if hasattr(self.router, "health"):
+            required = {
+                self._provider_for(agent)
+                for agent in (*sorted(WORKER_ROLES), "SENTINEL")
+            }
+            unavailable = []
+            for provider_name in sorted(required):
+                if provider_name == "manual":
+                    unavailable.append("manual (manual import cannot run autonomous tasks)")
+                    continue
+                provider = self.router.providers.get(provider_name)
+                if provider is None or not provider.health_check().available:
+                    unavailable.append(provider_name)
+            if unavailable:
+                names = ", ".join(unavailable)
+                raise CoordinationError(
+                    "Scheduler preflight failed; no tasks were assigned. "
+                    f"Unavailable providers: {names}. Start/configure the provider "
+                    "or update --routes, then retry the tasks."
+                )
         dispatched = []
         results = []
         remaining = max_tasks

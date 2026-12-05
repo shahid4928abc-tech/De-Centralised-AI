@@ -43,6 +43,7 @@ def main() -> None:
     parser.add_argument("--review-task", metavar="TASK_ID", help="Send a worker result to SENTINEL")
     parser.add_argument("--approve-task", metavar="TASK_ID", help="Approve a reviewed task")
     parser.add_argument("--complete-task", metavar="TASK_ID", help="Mark an approved task complete")
+    parser.add_argument("--retry-task", metavar="TASK_ID", help="Return a failed task to PENDING")
     parser.add_argument("--list-tasks", action="store_true", help="List stored tasks")
     parser.add_argument("--show-task", metavar="TASK_ID", help="Show a task with its messages and artifacts")
     parser.add_argument("--assign-task", metavar="TASK_ID", help="Assign a task")
@@ -72,7 +73,11 @@ def main() -> None:
     if args.add_dependency:
         if not args.depends_on:
             parser.error("--add-dependency requires --depends-on")
-        print(json.dumps(store.add_dependency(args.add_dependency, args.depends_on), indent=2))
+        try:
+            result = store.add_dependency(args.add_dependency, args.depends_on)
+        except (KeyError, ValueError) as exc:
+            raise SystemExit(f"Dependency update failed: {exc}") from exc
+        print(json.dumps(result, indent=2))
         return
     if args.review_task:
         try:
@@ -87,6 +92,12 @@ def main() -> None:
         if task is None:
             raise SystemExit(f"Task not found: {args.approve_task}")
         print(json.dumps(store.transition(args.approve_task, "REVIEW_APPROVED"), indent=2))
+        return
+    if args.retry_task:
+        try:
+            print(json.dumps(store.retry_failed_task(args.retry_task), indent=2))
+        except (KeyError, ValueError) as exc:
+            raise SystemExit(f"Task retry failed: {exc}") from exc
         return
     if args.complete_task:
         task = store.get_task(args.complete_task)

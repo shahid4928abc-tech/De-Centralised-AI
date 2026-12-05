@@ -22,10 +22,10 @@ must be explicitly marked COMPLETED before dependent work becomes eligible.
 ```powershell
 python main.py --create-task "Collect requirements" --description "List constraints" --priority 10
 python main.py --create-task "Design architecture" --description "Propose design" --priority 8
-python main.py --add-dependency DESIGN_TASK_ID --depends-on REQUIREMENTS_TASK_ID
+python main.py --add-dependency <DESIGN_TASK_ID> --depends-on <REQUIREMENTS_TASK_ID>
 python main.py --schedule --max-tasks 10
-python main.py --show-task TASK_ID
-python main.py --complete-task TASK_ID
+python main.py --show-task <TASK_ID>
+python main.py --complete-task <TASK_ID>
 python main.py --schedule --max-tasks 10
 ```
 
@@ -39,6 +39,23 @@ For a task executed manually with `--work-task`, request the same independent
 review explicitly with:
 
 ```powershell
-python main.py --review-task TASK_ID
-python main.py --complete-task TASK_ID
+python main.py --review-task <TASK_ID>
+python main.py --complete-task <TASK_ID>
 ```
+
+## Recovery and provider preflight
+
+Before assigning any task, the scheduler checks that every selected worker
+provider and SENTINEL provider is reachable. It refuses to dispatch if a
+provider is unavailable; the manual-import adapter cannot run autonomous work.
+
+If a task was already marked FAILED by an earlier run, start the provider and
+return that task to the queue explicitly:
+
+```powershell
+python main.py --retry-task <FAILED_TASK_ID>
+python main.py --schedule --max-tasks 10
+```
+
+Replace each angle-bracketed value with the UUID printed by the create/list
+command. Do not type the placeholder text itself.
