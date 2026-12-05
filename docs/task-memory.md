@@ -1,0 +1,29 @@
+# AETHER task memory
+
+The first persistent coordination layer uses SQLite and Python's standard
+library. The database is local to the device by default at
+`./data/aether.db`; it is ignored by Git.
+
+## Stored records
+
+- **Tasks:** title, description, assigned logical agent, status, priority,
+  timestamps, result, and error.
+- **Messages:** project, sender, recipient, message type, optional task link,
+  content, status, and timestamp.
+- **Artifacts:** task link, name, media type, content, and timestamp.
+
+## Task states
+
+`PENDING → ASSIGNED → RUNNING → REVIEW → COMPLETED`
+
+Other supported states are `FAILED`, `BLOCKED`, and `NEEDS_REVISION`.
+Transitions are checked by `TaskStore`; completed tasks are terminal in this
+initial implementation. Failed tasks may be returned to pending for an
+intentional retry.
+
+## Important boundaries
+
+This is a local persistent store, not distributed synchronization. Multiple
+devices will need an authenticated sync protocol, conflict handling, and
+encryption before sharing a database across a network. Do not expose the SQLite
+file directly over the internet.
