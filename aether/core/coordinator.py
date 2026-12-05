@@ -290,15 +290,22 @@ class SwarmCoordinator:
                 parent_id, "final-result.md",
                 final_response.content, "text/markdown",
             )
+            sentinel_passed = bool(re.search(
+                r"VERDICT\\s*:\\s*PASS\\b", sentinel_review, flags=re.I
+            ))
             for result in successful:
-                self.store.transition(result["task_id"], "COMPLETED")
+                self.store.transition(
+                    result["task_id"],
+                    "COMPLETED" if sentinel_passed else "NEEDS_REVISION",
+                )
             self.store.transition(
                 parent_id, "REVIEW", result=final_response.content
             )
-            self.store.transition(parent_id, "COMPLETED")
+            final_status = "COMPLETED" if sentinel_passed else "NEEDS_REVISION"
+            self.store.transition(parent_id, final_status)
             return {
                 "task_id": parent_id,
-                "status": "COMPLETED",
+                "status": final_status,
                 "plan": plan,
                 "workers": worker_results,
                 "sentinel_review": sentinel_review,
