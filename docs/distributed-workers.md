@@ -1,0 +1,36 @@
+# Distributed worker nodes
+
+AETHER can expose a worker node that accepts authenticated tasks over HTTP. The node executes tasks using its own local model provider, workspace, dynamic agent profiles, and SENTINEL review. The master can dispatch a task to a worker URL.
+
+## Start a local worker
+
+Create a long random token and keep it private:
+
+    $env:AETHER_WORKER_TOKEN = python -c "import secrets; print(secrets.token_urlsafe(48))"
+    python main.py --serve-worker --worker-host 127.0.0.1 --worker-port 8766
+
+The worker's **AETHER_WORKER_ALLOW_EXECUTION** setting defaults to false. The remote caller cannot override it. Keep it false unless the worker operator deliberately enables code execution.
+
+## Dispatch a task
+
+In another terminal, use the same token in the dispatching process:
+
+    $env:AETHER_WORKER_TOKEN = "the-same-private-token"
+    python main.py --dispatch-remote http://127.0.0.1:8766 --remote-agent FORGE --remote-title "Review API design" --remote-description "Inspect the API requirements and produce a design review."
+
+The task is persisted on the worker machine. The response includes its worker-side task ID, result, and SENTINEL review. It is not automatically marked COMPLETED.
+
+## Network deployment
+
+- Non-loopback worker binds require a TLS certificate and private key.
+- Remote clients reject plain HTTP for non-loopback addresses.
+- Use a VPN or private network in addition to TLS and a strong random token.
+- Do not expose the worker port directly to the public internet.
+- Register dynamic specialist profiles on the worker machine before dispatching work to them.
+- Each worker has its own SQLite database, workspace, models, and artifacts; this version does not provide shared storage or automatic cross-node task synchronization.
+
+Example TLS server:
+
+    python main.py --serve-worker --worker-host 0.0.0.0 --worker-port 8766 --worker-cert .\certs\worker.crt --worker-key .\certs\worker.key
+
+The private key must remain secret. The remote URL must use **https://**.

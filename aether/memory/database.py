@@ -62,6 +62,17 @@ CREATE TABLE IF NOT EXISTS task_dependencies (
     CHECK(task_id <> depends_on_task_id)
 );
 
+CREATE TABLE IF NOT EXISTS agent_profiles (
+    agent_id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    mission TEXT NOT NULL,
+    instructions TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'ollama',
+    capabilities TEXT NOT NULL DEFAULT '[]',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_tasks_status_priority
     ON tasks(status, priority DESC, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_task
@@ -72,6 +83,8 @@ CREATE INDEX IF NOT EXISTS idx_agent_proposals_status
     ON agent_proposals(status, priority DESC, created_at);
 CREATE INDEX IF NOT EXISTS idx_task_dependencies_parent
     ON task_dependencies(depends_on_task_id);
+CREATE INDEX IF NOT EXISTS idx_agent_profiles_enabled
+    ON agent_profiles(enabled, agent_id);
 """
 
 

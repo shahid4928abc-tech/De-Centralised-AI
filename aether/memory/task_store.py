@@ -498,3 +498,82 @@ class TaskStore:
                     f"Only FAILED tasks can be retried; current status is {task['status']}."
                 )
         return self.get_task(task_id)
+
+
+    def register_agent(
+        self, agent_id: str, title: str, mission: str, instructions: str,
+        provider: str = "ollama", capabilities: list[str] | None = None,
+    ) -> dict:
+        """Persist a bounded specialist profile; it does not create a new model."""
+        import json
+        import re
+
+        agent_id = agent_id.strip().upper()
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]{1,31}", agent_id):
+            raise ValueError("Agent ID must be 2-32 characters: A-Z, 0-9, underscore.")
+        if agent_id in {"NEXUS", "ATLAS", "FORGE", "SENTINEL", "ORACLE"}:
+            raise ValueError("Built-in agent IDs cannot be replaced.")
+        fields = (title, mission, instructions, provider)
+        if not all(isinstance(value, str) and value.strip() for value in fields):
+            raise ValueError("Title, mission, instructions, and provider are required.")
+        if len(title) > 100 or len(mission) > 1000 or len(instructions) > 5000:
+            raise ValueError("Agent profile exceeds the configured size limits.")
+        allowed = {
+            "workspace.read", "workspace.write", "workspace.execute",
+        }
+        caps = sorted(set(capabilities or []))
+        if any(cap not in allowed for cap in caps):
+            raise ValueError("Unsupported capability requested.")
+        timestamp = now_utc()
+        with self._connection() as db:
+            db.execute(
+                """INSERT INTO agent_profiles
+                   (agent_id, title, mission, instructions, provider,
+                    capabilities, enabled, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+                   ON CONFLICT(agent_id) DO UPDATE SET
+                     title=excluded.title, mission=excluded.mission,
+                     instructions=excluded.instructions, provider=excluded.provider,
+                     capabilities=excluded.capabilities, enabled=1""",
+                (agent_id, title.strip(), mission.strip(), instructions.strip(),
+                 provider.strip(), json.dumps(caps), timestamp),
+            )
+        return self.get_agent_profile(agent_id)
+
+    def get_agent_profile(self, agent_id: str) -> dict | None:
+        import json
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT * FROM agent_profiles WHERE agent_id = ?",
+                (agent_id.strip().upper(),),
+            ).fetchone()
+        if row is None:
+            return None
+        result = dict(row)
+        result["capabilities"] = json.loads(result["capabilities"])
+        result["enabled"] = bool(result["enabled"])
+        return result
+
+    def list_agent_profiles(self, enabled_only: bool = True) -> list[dict]:
+        import json
+        query = "SELECT * FROM agent_profiles"
+        if enabled_only:
+            query += " WHERE enabled = 1"
+        query += " ORDER BY agent_id"
+        with self._connection() as db:
+            rows = db.execute(query).fetchall()
+        results = []
+        for row in rows:
+            item = dict(row)
+            item["capabilities"] = json.loads(item["capabilities"])
+            item["enabled"] = bool(item["enabled"])
+            results.append(item)
+        return results
+
+    def disable_agent(self, agent_id: str) -> bool:
+        with self._connection() as db:
+            cursor = db.execute(
+                "UPDATE agent_profiles SET enabled = 0 WHERE agent_id = ?",
+                (agent_id.strip().upper(),),
+            )
+        return cursor.rowcount == 1

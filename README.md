@@ -18,7 +18,12 @@ AI agents around shared objectives.
 - Task-state transition validation
 - Recipient-addressed mailbox with atomic claims and duplicate relay protection
 - Agent-generated work proposals with human approval before task creation
-- CLI for provider checks, prompts, task management, and agent collaboration
+- Bounded workspace tool runtime for reading, writing, compiling, and testing project files
+- Persistent dynamic specialist profiles with per-agent workspace capabilities
+- Authenticated remote worker nodes with TLS required for non-loopback binds
+- Deterministic model-quality benchmark and optional ChatGPT baseline gate
+- Manual ChatGPT contribution import for tasks that should use ChatGPT instead
+- CLI for provider checks, prompts, task management, workspace execution, and remote dispatch
 - Initial unit tests and GitHub Actions test workflow
 - Secret-safe configuration; paid APIs disabled by default
 
@@ -68,6 +73,38 @@ provider-specific cost tracking is implemented.
 - [Agent mailbox](docs/agent-mailbox.md)
 - [Autonomous work discovery](docs/autonomous-discovery.md)
 - [Swarm coordinator](docs/swarm-coordinator.md)
+- [Workspace agent runtime](docs/agent-runtime.md)
+- [Distributed worker nodes](docs/distributed-workers.md)
+- [Model quality policy](docs/model-quality.md)
+
+## Workspace agents
+
+Create a persistent specialist profile, assign a task, and run it with bounded workspace tools:
+
+    python main.py --create-agent PYTHON_ENGINEER --agent-title "Python Engineer" --agent-mission "Build and test Python tools." --agent-instructions "Inspect before editing; test changes." --agent-capabilities workspace.read,workspace.write,workspace.execute
+    python main.py --create-task "Create a utility" --description "Create a small Python utility and tests."
+    python main.py --assign-task TASK_ID --agent PYTHON_ENGINEER
+    python main.py --workspace-task TASK_ID --agent PYTHON_ENGINEER
+    python main.py --schedule --workspace-mode --allow-workspace-execution
+    python main.py --show-task TASK_ID
+
+Python execution requires the operator's --allow-workspace-execution flag and a configured OS sandbox. On the current Windows setup, AETHER uses Ubuntu WSL2 with bubblewrap: only the workspace is writable, the runtime is read-only, and network access is isolated. See the runtime guide for the security boundary and setup.
+
+## Distributed workers
+
+Start a local authenticated worker with:
+
+    python main.py --serve-worker --worker-host 127.0.0.1 --worker-port 8766
+
+Dispatch to it with --dispatch-remote. Non-loopback workers require TLS, and each node keeps its own database and workspace. See the distributed worker guide.
+
+## Model quality
+
+Run the deterministic comparison against the bundled GPT-6 ChatGPT baseline:
+
+    python main.py --benchmark --benchmark-provider ollama --benchmark-model qwen3:4b-instruct-2507-q4_K_M
+
+Set AETHER_REQUIRE_MODEL_BENCHMARK=true in .env to block Ollama requests unless the exact model passes the limited baseline. This smoke suite is not a general intelligence ranking. ChatGPT consumer accounts are not called automatically; use the manual contribution import workflow when ChatGPT is the selected model.
 
 ## Security notes
 
@@ -80,6 +117,14 @@ provider-specific cost tracking is implemented.
 - The SQLite database is local and must not be exposed directly over a network.
 - Model output is data, not permission to execute commands or take external
   actions.
+- Workspace file access is confined by application-level path checks.
+- On the configured Windows machine, Python execution uses WSL2 bubblewrap
+  namespaces with a read-only runtime, a single writable workspace, and no
+  network. Execution fails closed if the sandbox backend is unavailable.
+- The WSL namespace is defence-in-depth, not a separate VM; inspect generated
+  code and outputs before approving task completion.
+- Remote worker nodes require bearer-token authentication; non-loopback binds
+  require TLS. Do not expose them directly to the public internet.
 - Agent-generated proposals require human approval before becoming tasks.
 
 
