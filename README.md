@@ -30,7 +30,7 @@ AI agents around shared objectives.
 ```bash
 python main.py --health
 python main.py --prompt "Explain the role of NEXUS in AETHER."
-python main.py --create-task "Research provider options" --agent ATLAS
+python main.py --create-task "Research provider options"
 python main.py --list-tasks
 python -m unittest discover -s tests -v
 ```
