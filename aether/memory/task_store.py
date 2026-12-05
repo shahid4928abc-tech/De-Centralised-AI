@@ -32,14 +32,15 @@ def now_utc() -> str:
 class TaskStore:
     def __init__(self, database_path: str = "./data/aether.db"):
         self.database_path = database_path
-        with connect(self.database_path):
+        with self._connection():
             pass
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
         db = connect(self.database_path)
         try:
-            yield db
+            with db:
+                yield db
         finally:
             db.close()
 
