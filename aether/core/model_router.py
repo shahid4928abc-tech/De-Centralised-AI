@@ -3,10 +3,13 @@ from .config import Settings
 from ..providers.base import ModelProvider, ModelRequest, ModelResponse
 from ..providers.manual_import import ManualImportProvider
 from ..providers.ollama import OllamaProvider
+from ..providers.openai_api import OpenAIProvider
+from ..providers.anthropic_api import AnthropicProvider
+from ..providers.xai_api import XAIProvider
 
 
 class ModelRouter:
-    """Routes to registered providers without silent cross-provider fallback."""
+    """Routes to explicitly selected providers without silent fallback."""
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or Settings.from_env()
@@ -15,6 +18,9 @@ class ModelRouter:
                 self.settings.ollama_base_url, self.settings.ollama_model
             ),
             "manual": ManualImportProvider(),
+            "openai": OpenAIProvider(),
+            "anthropic": AnthropicProvider(),
+            "xai": XAIProvider(),
         }
 
     def register(self, provider: ModelProvider) -> None:
