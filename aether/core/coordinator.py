@@ -1,0 +1,312 @@
+"""Multi-agent objective coordinator for the AETHER SWARM MVP."""
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
+import re
+from typing import Any
+
+from ..agents.roles import AGENT_ROLES, get_role
+from ..memory.task_store import TaskStore
+from ..providers.base import ModelRequest, ModelResponse
+from .config import Settings
+from .model_router import ModelRouter
+
+
+WORKER_ROLES = {"ATLAS", "FORGE"}
+MAX_TASKS = 5
+
+
+class CoordinationError(RuntimeError):
+    pass
+
+
+class SwarmCoordinator:
+    """Plans, dispatches, reviews, and synthesizes one objective.
+
+    Each logical agent is a role context. Provider selection is explicit and
+    independent from the agent identity; this MVP does not silently fall back
+    to another provider.
+    """
+
+    def __init__(
+        self,
+        router: ModelRouter | None = None,
+        store: TaskStore | None = None,
+        settings: Settings | None = None,
+        provider_by_agent: dict[str, str] | None = None,
+    ) -> None:
+        self.settings = settings or Settings.from_env()
+        self.router = router or ModelRouter(self.settings)
+        self.store = store or TaskStore()
+        self.provider_by_agent = {
+            key.upper(): value
+            for key, value in (provider_by_agent or {}).items()
+        }
+        self.default_provider = "ollama"
+
+    def _provider_for(self, agent_id: str) -> str:
+        return self.provider_by_agent.get(agent_id, self.default_provider)
+
+    def _call(
+        self,
+        agent_id: str,
+        task_id: str,
+        purpose: str,
+        prompt: str,
+        max_tokens: int = 2048,
+    ) -> ModelResponse:
+        role = get_role(agent_id)
+        request = ModelRequest(
+            task_id=task_id,
+            agent_id=agent_id,
+            purpose=purpose,
+            prompt=(
+                f"You are AETHER agent {role.agent_id} ({role.title}).\n"
+                f"Mission: {role.mission}\n"
+                f"Operating instructions: {role.instructions}\n\n"
+                f"Task: {prompt}"
+            ),
+            max_tokens=max_tokens,
+            timeout_seconds=120,
+        )
+        provider_name = self._provider_for(agent_id)
+        last_response = None
+        for attempt in range(self.settings.max_retries + 1):
+            response = self.router.generate(request, provider_name)
+            last_response = response
+            if response.status == "success" and response.content.strip():
+                return response
+            if attempt < self.settings.max_retries:
+                continue
+        detail = (
+            last_response.error if last_response else "No provider response"
+        )
+        raise CoordinationError(
+            f"{agent_id} failed through provider {provider_name}: {detail}"
+        )
+
+    @staticmethod
+    def _json_object(content: str) -> dict[str, Any]:
+        text = content.strip()
+        text = re.sub(r"^\s*```(?:json)?\s*", "", text, flags=re.I)
+        text = re.sub(r"\s*```\s*$", "", text)
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError:
+            start, end = text.find("{"), text.rfind("}")
+            if start < 0 or end <= start:
+                raise CoordinationError("Agent did not return valid JSON.")
+            try:
+                value = json.loads(text[start:end + 1])
+            except json.JSONDecodeError as exc:
+                raise CoordinationError("Agent returned malformed JSON.") from exc
+        if not isinstance(value, dict):
+            raise CoordinationError("Agent response must be a JSON object.")
+        return value
+
+    def _plan(self, objective: str, parent_id: str) -> list[dict[str, Any]]:
+        prompt = (
+            "Create a concise execution plan for the objective below. Return "
+            "ONLY valid JSON with this exact shape: "
+            '{"tasks":[{"title":"short title","agent":"ATLAS or FORGE",'
+            '"prompt":"self-contained task instructions","priority":1}]}. '
+            "Create 2 to 5 independent work packages. Use ATLAS for research "
+            "and FORGE for engineering or structured implementation. Keep each "
+            "task bounded and make prompts independently executable. Do not "
+            "include tasks for NEXUS, SENTINEL, or ORACLE; they are reserved "
+            "for planning, validation, and critical review.\n\n"
+            f"OBJECTIVE:\n{objective}"
+        )
+        response = self._call("NEXUS", parent_id, "planning", prompt, 1800)
+        self.store.add_artifact(
+            parent_id, "execution-plan.json", response.content, "application/json"
+        )
+        plan = self._json_object(response.content)
+        tasks = plan.get("tasks")
+        if not isinstance(tasks, list) or not 2 <= len(tasks) <= MAX_TASKS:
+            raise CoordinationError(
+                f"NEXUS must return between 2 and {MAX_TASKS} tasks."
+            )
+        normalized = []
+        for item in tasks:
+            if not isinstance(item, dict):
+                raise CoordinationError("Each planned task must be an object.")
+            agent = str(item.get("agent", "")).upper()
+            title = str(item.get("title", "")).strip()
+            prompt_text = str(item.get("prompt", "")).strip()
+            if agent not in WORKER_ROLES or not title or not prompt_text:
+                raise CoordinationError(
+                    "Each task needs a title, prompt, and ATLAS or FORGE agent."
+                )
+            try:
+                priority = int(item.get("priority", 0))
+            except (TypeError, ValueError):
+                priority = 0
+            normalized.append({
+                "title": title[:160],
+                "agent": agent,
+                "prompt": prompt_text,
+                "priority": priority,
+            })
+        return normalized
+
+    def _execute_worker(self, parent_id: str, item: dict[str, Any]) -> dict:
+        task = self.store.create_task(
+            item["title"],
+            description=item["prompt"],
+            priority=item["priority"],
+        )
+        task_id = task["task_id"]
+        agent_id = item["agent"]
+        self.store.assign_task(task_id, agent_id)
+        self.store.transition(task_id, "RUNNING")
+        self.store.add_message(
+            "NEXUS", agent_id, "TASK_ASSIGNMENT",
+            item["prompt"], task_id=task_id,
+        )
+        try:
+            response = self._call(
+                agent_id, task_id, "swarm_work", item["prompt"], 2400
+            )
+            self.store.add_artifact(
+                task_id, "worker-result.md", response.content, "text/markdown"
+            )
+            self.store.add_message(
+                agent_id, "NEXUS", "FINDING",
+                response.content, task_id=task_id,
+            )
+            self.store.transition(task_id, "REVIEW", result=response.content)
+            return {
+                "task_id": task_id,
+                "title": item["title"],
+                "agent": agent_id,
+                "content": response.content,
+                "status": "REVIEW",
+            }
+        except Exception as exc:
+            self.store.transition(task_id, "FAILED", error=str(exc))
+            self.store.add_message(
+                agent_id, "NEXUS", "TASK_FAILURE", str(exc), task_id=task_id
+            )
+            return {
+                "task_id": task_id,
+                "title": item["title"],
+                "agent": agent_id,
+                "content": "",
+                "status": "FAILED",
+                "error": str(exc),
+            }
+
+    def _parallel_work(self, parent_id: str, plan: list[dict]) -> list[dict]:
+        results = []
+        workers = min(self.settings.max_concurrent_tasks, len(plan))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [
+                pool.submit(self._execute_worker, parent_id, item)
+                for item in plan
+            ]
+            for future in as_completed(futures):
+                results.append(future.result())
+        return sorted(results, key=lambda item: item["title"])
+
+    def _review(
+        self, agent_id: str, parent_id: str, objective: str, evidence: str
+    ) -> str:
+        prompt = (
+            f"Objective:\n{objective}\n\n"
+            f"Collected work:\n{evidence}\n\n"
+            "Review the work independently. Identify concrete strengths, "
+            "gaps, unsupported claims, risks, and recommended corrections. "
+            "For SENTINEL, begin with VERDICT: PASS or VERDICT: REVISE. "
+            "For ORACLE, challenge assumptions and compare alternatives. "
+            "Do not claim to have run tests or checked sources unless evidence "
+            "is included in the supplied work."
+        )
+        response = self._call(agent_id, parent_id, "independent_review", prompt, 1800)
+        self.store.add_artifact(
+            parent_id, f"{agent_id.lower()}-review.md",
+            response.content, "text/markdown",
+        )
+        self.store.add_message(
+            agent_id, "NEXUS", "REVIEW",
+            response.content, task_id=parent_id,
+        )
+        return response.content
+
+    def run(self, objective: str) -> dict:
+        objective = objective.strip()
+        if not objective:
+            raise ValueError("Objective cannot be empty.")
+
+        parent = self.store.create_task(
+            title=f"AETHER objective: {objective[:120]}",
+            description=objective,
+            priority=10,
+        )
+        parent_id = parent["task_id"]
+        self.store.assign_task(parent_id, "NEXUS")
+        self.store.transition(parent_id, "RUNNING")
+
+        try:
+            plan = self._plan(objective, parent_id)
+            self.store.add_message(
+                "NEXUS", "SWARM", "PLAN",
+                json.dumps(plan, ensure_ascii=False), task_id=parent_id,
+            )
+            worker_results = self._parallel_work(parent_id, plan)
+            successful = [r for r in worker_results if r["status"] == "REVIEW"]
+            failed = [r for r in worker_results if r["status"] == "FAILED"]
+            if not successful:
+                raise CoordinationError("All worker tasks failed.")
+
+            evidence = "\n\n".join(
+                f"### {r['agent']}: {r['title']}\n{r['content']}"
+                for r in successful
+            )
+            if failed:
+                evidence += "\n\nFAILED TASKS:\n" + "\n".join(
+                    f"- {r['title']}: {r.get('error', 'unknown error')}"
+                    for r in failed
+                )
+
+            sentinel_review = self._review(
+                "SENTINEL", parent_id, objective, evidence
+            )
+            oracle_review = self._review(
+                "ORACLE", parent_id, objective, evidence
+            )
+            synthesis_prompt = (
+                f"Original objective:\n{objective}\n\n"
+                f"Worker findings:\n{evidence}\n\n"
+                f"SENTINEL validation:\n{sentinel_review}\n\n"
+                f"ORACLE critical review:\n{oracle_review}\n\n"
+                "Produce the final answer. Separate verified findings, "
+                "uncertainties, disagreements, and recommended next actions. "
+                "Do not hide failed tasks or unresolved validation concerns."
+            )
+            final_response = self._call(
+                "NEXUS", parent_id, "synthesis", synthesis_prompt, 3000
+            )
+            self.store.add_artifact(
+                parent_id, "final-result.md",
+                final_response.content, "text/markdown",
+            )
+            for result in successful:
+                self.store.transition(result["task_id"], "COMPLETED")
+            self.store.transition(
+                parent_id, "REVIEW", result=final_response.content
+            )
+            self.store.transition(parent_id, "COMPLETED")
+            return {
+                "task_id": parent_id,
+                "status": "COMPLETED",
+                "plan": plan,
+                "workers": worker_results,
+                "sentinel_review": sentinel_review,
+                "oracle_review": oracle_review,
+                "result": final_response.content,
+            }
+        except Exception as exc:
+            current = self.store.get_task(parent_id)
+            if current and current["status"] in {"RUNNING", "REVIEW"}:
+                self.store.transition(parent_id, "FAILED", error=str(exc))
+            raise
