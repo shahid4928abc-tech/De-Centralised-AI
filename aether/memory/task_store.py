@@ -362,3 +362,117 @@ class TaskStore:
                 "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
             ).fetchone()
         return dict(row) if row else None
+
+
+    def add_dependency(self, task_id: str, depends_on_task_id: str) -> dict:
+        """Make task_id wait for depends_on_task_id; reject cycles."""
+        if task_id == depends_on_task_id:
+            raise ValueError("A task cannot depend on itself.")
+        with self._connection() as db:
+            task = db.execute(
+                "SELECT status FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+            prerequisite = db.execute(
+                "SELECT status FROM tasks WHERE task_id = ?", (depends_on_task_id,)
+            ).fetchone()
+            if task is None or prerequisite is None:
+                raise KeyError(task_id if task is None else depends_on_task_id)
+            if task["status"] != "PENDING":
+                raise ValueError("Dependencies can only be changed while a task is PENDING.")
+            cycle = db.execute(
+                """WITH RECURSIVE required(task_id) AS (
+                       SELECT depends_on_task_id FROM task_dependencies
+                       WHERE task_id = ?
+                       UNION
+                       SELECT td.depends_on_task_id
+                       FROM task_dependencies td
+                       JOIN required r ON td.task_id = r.task_id
+                   )
+                   SELECT 1 FROM required WHERE task_id = ? LIMIT 1""",
+                (depends_on_task_id, task_id),
+            ).fetchone()
+            if cycle:
+                raise ValueError("Dependency would create a cycle.")
+            db.execute(
+                """INSERT OR IGNORE INTO task_dependencies
+                   (task_id, depends_on_task_id, created_at)
+                   VALUES (?, ?, ?)""",
+                (task_id, depends_on_task_id, now_utc()),
+            )
+        return self.get_task_dependencies(task_id)
+
+    def get_task_dependencies(self, task_id: str) -> list[dict]:
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT t.task_id, t.title, t.status
+                   FROM task_dependencies d
+                   JOIN tasks t ON t.task_id = d.depends_on_task_id
+                   WHERE d.task_id = ?
+                   ORDER BY t.created_at""",
+                (task_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_blocked_tasks(self) -> list[dict]:
+        """List pending tasks whose prerequisites are not all COMPLETED."""
+        with self._connection() as db:
+            rows = db.execute(
+                """SELECT t.* FROM tasks t
+                   WHERE t.status = 'PENDING'
+                   AND EXISTS (
+                       SELECT 1 FROM task_dependencies d
+                       JOIN tasks p ON p.task_id = d.depends_on_task_id
+                       WHERE d.task_id = t.task_id AND p.status <> 'COMPLETED'
+                   )
+                   ORDER BY t.priority DESC, t.created_at"""
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def schedule_ready_tasks(
+        self, agent_ids: tuple[str, ...] = ("ATLAS", "FORGE"),
+        limit: int = 3,
+    ) -> list[dict]:
+        """Atomically assign the highest-priority dependency-ready tasks."""
+        agents = tuple(dict.fromkeys(agent.strip().upper() for agent in agent_ids))
+        if not agents or any(not agent for agent in agents):
+            raise ValueError("At least one valid worker agent is required.")
+        if not 1 <= limit <= 100:
+            raise ValueError("Scheduler limit must be between 1 and 100.")
+        assigned = []
+        with self._connection() as db:
+            candidates = db.execute(
+                """SELECT t.* FROM tasks t
+                   WHERE t.status = 'PENDING'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM task_dependencies d
+                       JOIN tasks p ON p.task_id = d.depends_on_task_id
+                       WHERE d.task_id = t.task_id AND p.status <> 'COMPLETED'
+                   )
+                   ORDER BY t.priority DESC, t.created_at, t.task_id
+                   LIMIT ?""",
+                (limit,),
+            ).fetchall()
+            loads = {}
+            for agent in agents:
+                loads[agent] = db.execute(
+                    """SELECT COUNT(*) FROM tasks
+                       WHERE UPPER(assigned_agent) = ?
+                       AND status IN ('ASSIGNED', 'RUNNING')""",
+                    (agent,),
+                ).fetchone()[0]
+            for candidate in candidates:
+                agent = min(agents, key=lambda name: (loads[name], agents.index(name)))
+                cursor = db.execute(
+                    """UPDATE tasks SET assigned_agent = ?, status = 'ASSIGNED',
+                       updated_at = ?
+                       WHERE task_id = ? AND status = 'PENDING'""",
+                    (agent, now_utc(), candidate["task_id"]),
+                )
+                if cursor.rowcount == 1:
+                    row = db.execute(
+                        "SELECT * FROM tasks WHERE task_id = ?",
+                        (candidate["task_id"],),
+                    ).fetchone()
+                    assigned.append(dict(row))
+                    loads[agent] += 1
+        return assigned

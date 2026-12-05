@@ -603,3 +603,52 @@ class SwarmCoordinator:
                 agent_id, "NEXUS", "TASK_FAILURE", str(exc), task_id=task_id
             )
             raise
+
+
+    def run_scheduler(self, max_tasks: int = 20) -> dict:
+        """Run ready task waves; dependent work waits for explicit completion."""
+        if not 1 <= max_tasks <= 100:
+            raise ValueError("max_tasks must be between 1 and 100.")
+        dispatched = []
+        results = []
+        remaining = max_tasks
+        while remaining > 0:
+            batch_size = min(self.settings.max_concurrent_tasks, remaining)
+            batch = self.store.schedule_ready_tasks(
+                tuple(sorted(WORKER_ROLES)), limit=batch_size
+            )
+            if not batch:
+                break
+            dispatched.extend(batch)
+            with ThreadPoolExecutor(max_workers=min(batch_size, len(batch))) as pool:
+                futures = {
+                    pool.submit(
+                        self.execute_assigned_task, task["task_id"],
+                        task["assigned_agent"],
+                    ): task for task in batch
+                }
+                for future in as_completed(futures):
+                    task = futures[future]
+                    try:
+                        results.append(future.result())
+                    except Exception as exc:
+                        results.append({
+                            "task_id": task["task_id"],
+                            "agent": task["assigned_agent"],
+                            "status": "FAILED",
+                            "error": str(exc),
+                        })
+            remaining -= len(batch)
+        pending = self.store.list_tasks("PENDING")
+        blocked = self.store.get_blocked_tasks()
+        ready = [
+            task for task in pending
+            if task["task_id"] not in {item["task_id"] for item in blocked}
+        ]
+        return {
+            "dispatched": dispatched,
+            "results": results,
+            "blocked": blocked,
+            "ready_remaining": ready,
+            "limit_reached": remaining == 0,
+        }

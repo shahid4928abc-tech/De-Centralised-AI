@@ -104,3 +104,11 @@ ATLAS and FORGE can exchange one bounded help request and response through
 the persistent mailbox during assigned-task execution. The requesting worker
 integrates the peer response before submitting its result to review. See
 [agent collaboration](docs/agent-collaboration.md).
+
+
+## Dependency-aware task scheduler
+
+The scheduler prioritizes pending tasks, balances them across ATLAS and FORGE,
+and runs independent work concurrently. Dependencies are persisted and cycle
+checked. A dependent task waits until its prerequisite is explicitly approved
+and completed. See [scheduler documentation](docs/scheduler.md).

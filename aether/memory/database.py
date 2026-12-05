@@ -54,6 +54,14 @@ CREATE TABLE IF NOT EXISTS agent_proposals (
     FOREIGN KEY(task_id) REFERENCES tasks(task_id)
 );
 
+CREATE TABLE IF NOT EXISTS task_dependencies (
+    task_id TEXT NOT NULL REFERENCES tasks(task_id) ON DELETE CASCADE,
+    depends_on_task_id TEXT NOT NULL REFERENCES tasks(task_id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY(task_id, depends_on_task_id),
+    CHECK(task_id <> depends_on_task_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_tasks_status_priority
     ON tasks(status, priority DESC, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_task
@@ -62,6 +70,8 @@ CREATE INDEX IF NOT EXISTS idx_artifacts_task
     ON artifacts(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_agent_proposals_status
     ON agent_proposals(status, priority DESC, created_at);
+CREATE INDEX IF NOT EXISTS idx_task_dependencies_parent
+    ON task_dependencies(depends_on_task_id);
 """
 
 

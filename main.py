@@ -31,11 +31,17 @@ def main() -> None:
     parser.add_argument("--prompt", help="Send a prompt to the selected provider")
     parser.add_argument("--run-objective", help="Run a complete multi-agent swarm objective")
     parser.add_argument("--discover-work", help="Ask agents to propose useful follow-up tasks")
+    parser.add_argument("--schedule", action="store_true", help="Dispatch dependency-ready pending tasks")
+    parser.add_argument("--max-tasks", type=int, default=20, help="Maximum tasks dispatched by one scheduler run")
     parser.add_argument("--provider", default="ollama", help="Registered provider name")
     parser.add_argument("--routes", help="JSON file choosing a model per agent")
     parser.add_argument("--create-task", help="Create a task with this title")
     parser.add_argument("--description", default="", help="Task description")
     parser.add_argument("--priority", type=int, default=0, help="Task priority")
+    parser.add_argument("--add-dependency", metavar="TASK_ID", help="Task that must wait")
+    parser.add_argument("--depends-on", metavar="TASK_ID", help="Prerequisite task ID")
+    parser.add_argument("--approve-task", metavar="TASK_ID", help="Approve a reviewed task")
+    parser.add_argument("--complete-task", metavar="TASK_ID", help="Mark an approved task complete")
     parser.add_argument("--list-tasks", action="store_true", help="List stored tasks")
     parser.add_argument("--show-task", metavar="TASK_ID", help="Show a task with its messages and artifacts")
     parser.add_argument("--assign-task", metavar="TASK_ID", help="Assign a task")
@@ -62,6 +68,33 @@ def main() -> None:
         return
 
     store = TaskStore(settings.database_path)
+    if args.add_dependency:
+        if not args.depends_on:
+            parser.error("--add-dependency requires --depends-on")
+        print(json.dumps(store.add_dependency(args.add_dependency, args.depends_on), indent=2))
+        return
+    if args.approve_task:
+        task = store.get_task(args.approve_task)
+        if task is None:
+            raise SystemExit(f"Task not found: {args.approve_task}")
+        print(json.dumps(store.transition(args.approve_task, "REVIEW_APPROVED"), indent=2))
+        return
+    if args.complete_task:
+        task = store.get_task(args.complete_task)
+        if task is None:
+            raise SystemExit(f"Task not found: {args.complete_task}")
+        if task["status"] != "REVIEW_APPROVED":
+            raise SystemExit("Only REVIEW_APPROVED tasks can be completed.")
+        print(json.dumps(store.transition(args.complete_task, "COMPLETED"), indent=2))
+        return
+    if args.schedule:
+        try:
+            coordinator = routed_coordinator(settings, store, args.provider, args.routes)
+            result = coordinator.run_scheduler(args.max_tasks)
+        except Exception as exc:
+            raise SystemExit(f"Scheduler failed: {exc}") from exc
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return
     if args.create_task:
         print(json.dumps(store.create_task(args.create_task, args.description, args.priority), indent=2))
         return
@@ -72,6 +105,7 @@ def main() -> None:
         bundle = store.get_task_bundle(args.show_task)
         if bundle is None:
             raise SystemExit(f"Task not found: {args.show_task}")
+        bundle["dependencies"] = store.get_task_dependencies(args.show_task)
         print(json.dumps(bundle, indent=2, ensure_ascii=False))
         return
     if args.assign_task:
