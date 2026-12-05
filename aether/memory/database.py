@@ -6,6 +6,7 @@ from pathlib import Path
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
     task_id TEXT PRIMARY KEY,
+    parent_task_id TEXT REFERENCES tasks(task_id),
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     assigned_agent TEXT,
@@ -56,4 +57,9 @@ def connect(database_path: str = "./data/aether.db") -> sqlite3.Connection:
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.executescript(SCHEMA)
+    task_columns = {row["name"] for row in connection.execute("PRAGMA table_info(tasks)")}
+    if "parent_task_id" not in task_columns:
+        connection.execute(
+            "ALTER TABLE tasks ADD COLUMN parent_task_id TEXT REFERENCES tasks(task_id)"
+        )
     return connection
