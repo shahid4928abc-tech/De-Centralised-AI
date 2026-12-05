@@ -4,6 +4,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY amae ./amae
+COPY web ./web
 RUN mkdir -p /app/data
 ENV AMAE_DATABASE_PATH=/app/data/amae.db
 EXPOSE 8000
