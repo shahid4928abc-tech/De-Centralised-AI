@@ -17,9 +17,7 @@ TRANSITIONS = {
     "PENDING": {"ASSIGNED", "BLOCKED", "FAILED"},
     "ASSIGNED": {"RUNNING", "PENDING", "BLOCKED", "FAILED"},
     "RUNNING": {"REVIEW", "COMPLETED", "FAILED", "BLOCKED", "NEEDS_REVISION"},
-    "REVIEW": {
-        "REVIEW_APPROVED", "COMPLETED", "NEEDS_REVISION", "FAILED", "BLOCKED",
-    },
+    "REVIEW": {"REVIEW_APPROVED", "COMPLETED", "NEEDS_REVISION", "FAILED", "BLOCKED"},
     "REVIEW_APPROVED": {"COMPLETED", "NEEDS_REVISION"},
     "NEEDS_REVISION": {"ASSIGNED", "RUNNING", "FAILED", "BLOCKED"},
     "BLOCKED": {"PENDING", "ASSIGNED", "FAILED"},
@@ -90,7 +88,7 @@ class TaskStore:
         return [dict(row) for row in rows]
 
     def get_task_bundle(self, task_id: str) -> dict | None:
-        """Return one task with its child tasks, messages, and artifacts."""
+        """Return a complete run, including each worker's own records."""
         task = self.get_task(task_id)
         if task is None:
             return None
@@ -98,6 +96,9 @@ class TaskStore:
             item for item in self.list_tasks()
             if item["parent_task_id"] == task_id
         ]
+        for child in children:
+            child["messages"] = self.get_messages(child["task_id"])
+            child["artifacts"] = self.get_artifacts(child["task_id"])
         return {
             "task": task,
             "children": children,

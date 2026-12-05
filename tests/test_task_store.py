@@ -42,19 +42,27 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(len(self.store.get_messages(task_id)), 1)
         self.assertEqual(self.store.get_artifacts(task_id)[0]["name"], "findings.txt")
 
-    def test_task_bundle_contains_child_tasks_messages_and_artifacts(self):
+    def test_task_bundle_contains_parent_and_worker_records(self):
         parent = self.store.create_task("Run AETHER objective")
         parent_id = parent["task_id"]
         child = self.store.create_task(
             "Research provider options", parent_task_id=parent_id
         )
-        self.store.add_message("NEXUS", "ATLAS", "TASK_ASSIGNMENT", "Research", parent_id)
+        child_id = child["task_id"]
+        self.store.add_message("NEXUS", "SWARM", "PLAN", "Plan created", parent_id)
         self.store.add_artifact(parent_id, "plan.json", '{"tasks": []}', "application/json")
+        self.store.add_message("ATLAS", "NEXUS", "FINDING", "Research completed", child_id)
+        self.store.add_artifact(child_id, "worker-result.md", "Findings", "text/markdown")
+
         bundle = self.store.get_task_bundle(parent_id)
         self.assertEqual(bundle["task"]["task_id"], parent_id)
-        self.assertEqual([item["task_id"] for item in bundle["children"]], [child["task_id"]])
-        self.assertEqual(bundle["messages"][0]["message_type"], "TASK_ASSIGNMENT")
+        self.assertEqual(bundle["messages"][0]["message_type"], "PLAN")
         self.assertEqual(bundle["artifacts"][0]["name"], "plan.json")
+        self.assertEqual(len(bundle["children"]), 1)
+        worker = bundle["children"][0]
+        self.assertEqual(worker["task_id"], child_id)
+        self.assertEqual(worker["messages"][0]["content"], "Research completed")
+        self.assertEqual(worker["artifacts"][0]["content"], "Findings")
 
     def test_missing_task_bundle_returns_none(self):
         self.assertIsNone(self.store.get_task_bundle("missing"))
