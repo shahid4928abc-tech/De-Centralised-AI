@@ -96,3 +96,11 @@ python main.py --show-task TASK_ID
 
 Worker output is saved and moved to REVIEW, not automatically marked complete.
 See [assigned agent execution](docs/assigned-agent-execution.md).
+
+
+## Agent-to-agent collaboration
+
+ATLAS and FORGE can exchange one bounded help request and response through
+the persistent mailbox during assigned-task execution. The requesting worker
+integrates the peer response before submitting its result to review. See
+[agent collaboration](docs/agent-collaboration.md).
