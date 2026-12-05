@@ -2,6 +2,8 @@
 from datetime import datetime, timezone
 import sqlite3
 import uuid
+from contextlib import contextmanager
+from typing import Iterator
 
 from .database import connect
 
@@ -33,8 +35,13 @@ class TaskStore:
         with connect(self.database_path):
             pass
 
-    def _connection(self) -> sqlite3.Connection:
-        return connect(self.database_path)
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        db = connect(self.database_path)
+        try:
+            yield db
+        finally:
+            db.close()
 
     def create_task(
         self, title: str, description: str = "", priority: int = 0
