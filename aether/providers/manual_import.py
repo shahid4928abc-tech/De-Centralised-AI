@@ -32,7 +32,7 @@ class ManualImportProvider:
             provider=self.name,
             model=source_label,
             content=text,
-            metadata if False else "success",
+            status="success",
         )
 
     def health_check(self) -> ProviderHealth:
