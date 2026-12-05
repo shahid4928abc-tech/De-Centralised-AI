@@ -88,7 +88,13 @@ Create a persistent specialist profile, assign a task, and run it with bounded w
     python main.py --schedule --workspace-mode --allow-workspace-execution
     python main.py --show-task TASK_ID
 
-Python execution requires the operator's --allow-workspace-execution flag and a configured OS sandbox. On the current Windows setup, AETHER uses Ubuntu WSL2 with bubblewrap: only the workspace is writable, the runtime is read-only, and network access is isolated. See the runtime guide for the security boundary and setup.
+Python execution requires the operator's --allow-workspace-execution flag and a configured OS sandbox. On the current Windows setup, AETHER uses Ubuntu WSL2 with bubblewrap: only the workspace is writable, the runtime is read-only, and network access is isolated. You can also run ChatGPT-generated files without invoking a local LLM:
+
+    python main.py --sandbox-compile . --allow-workspace-execution
+    python main.py --sandbox-tests --sandbox-test-path tests --allow-workspace-execution
+    python main.py --sandbox-run main.py --allow-workspace-execution
+
+See the runtime guide for the security boundary and setup.
 
 ## Distributed workers
 

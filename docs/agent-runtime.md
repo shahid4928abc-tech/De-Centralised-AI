@@ -43,4 +43,14 @@ The Windows host invokes WSL as root only to start bubblewrap; the executed Pyth
 
 On another machine, leave the backend set to **none** until its OS sandbox is installed and verified. Execution fails closed when no supported backend is configured.
 
+## Run ChatGPT-generated code without using the local LLM
+
+Because the current Qwen model is behind the quality gate, you can still use ChatGPT manually and execute its code through AETHER's sandbox. Put the files ChatGPT produced inside the workspace, then run:
+
+    python main.py --sandbox-compile . --allow-workspace-execution
+    python main.py --sandbox-tests --sandbox-test-path tests --allow-workspace-execution
+    python main.py --sandbox-run main.py --allow-workspace-execution
+
+Use **--sandbox-test-framework pytest** when the project uses pytest. These direct sandbox commands do not call an LLM; they only compile, test, or run the files you explicitly selected.
+
 A passing SENTINEL response is a model review, not proof that code is correct. Inspect the tool log and test output before approving completion.

@@ -15,6 +15,7 @@ from aether.providers.manual_import import ManualImportProvider
 from aether.evaluation.benchmark import run_benchmark
 from aether.distributed.worker import WorkerNode
 from aether.distributed.client import RemoteWorkerClient
+from aether.core.workspace import WorkspaceTools
 
 
 def routed_coordinator(settings, store, provider, routes_file):
@@ -71,6 +72,12 @@ def main() -> None:
     parser.add_argument("--workspace-task", metavar="TASK_ID", help="Execute an assigned task using workspace tools")
     parser.add_argument("--allow-workspace-execution", action="store_true", help="Permit the workspace agent to run Python and tests")
     parser.add_argument("--workspace-mode", action="store_true", help="Run scheduled built-in workers through workspace tools")
+    sandbox_group = parser.add_mutually_exclusive_group()
+    sandbox_group.add_argument("--sandbox-run", metavar="PATH", help="Run a Python file in the OS sandbox")
+    sandbox_group.add_argument("--sandbox-tests", action="store_true", help="Run workspace tests in the OS sandbox")
+    sandbox_group.add_argument("--sandbox-compile", nargs="?", const=".", metavar="PATH", help="Compile Python files in the OS sandbox")
+    parser.add_argument("--sandbox-test-framework", choices=["unittest", "pytest"], default="unittest")
+    parser.add_argument("--sandbox-test-path", default=".", help="Workspace-relative test directory or file")
     parser.add_argument("--serve-worker", action="store_true", help="Start an authenticated remote worker node")
     parser.add_argument("--worker-host", default="127.0.0.1", help="Worker bind address; non-loopback requires TLS")
     parser.add_argument("--worker-port", type=int, default=8766, help="Worker bind port")
@@ -111,6 +118,31 @@ def main() -> None:
         return
 
     store = TaskStore(settings.database_path)
+    if args.sandbox_run or args.sandbox_tests or args.sandbox_compile is not None:
+        if not args.allow_workspace_execution:
+            parser.error("Sandbox execution requires --allow-workspace-execution")
+        workspace = WorkspaceTools(
+            settings.workspace_dir,
+            allow_execution=True,
+            sandbox_backend=settings.sandbox_backend,
+            wsl_distro=settings.wsl_distro,
+            wsl_user=settings.wsl_user,
+        )
+        try:
+            if args.sandbox_run:
+                result = workspace.run_python(args.sandbox_run)
+            elif args.sandbox_tests:
+                result = workspace.run_tests(
+                    args.sandbox_test_framework, args.sandbox_test_path
+                )
+            else:
+                result = workspace.compile_python(args.sandbox_compile)
+        except Exception as exc:
+            raise SystemExit(f"Sandbox operation failed: {exc}") from exc
+        print(json.dumps(result, indent=2, ensure_ascii=True))
+        if result.get("returncode") != 0:
+            raise SystemExit(1)
+        return
     if args.benchmark:
         router = ModelRouter(settings)
         if args.routes:
