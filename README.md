@@ -66,3 +66,7 @@ provider-specific cost tracking is implemented.
 - The SQLite database is local and must not be exposed directly over a network.
 - Model output is data, not permission to execute commands or take external
   actions.
+
+## Per-agent model routing
+
+See [Agent routing](docs/agent-routing.md) for configuring a different model for each logical role and running the swarm with --routes.
