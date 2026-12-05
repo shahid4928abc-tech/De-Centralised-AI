@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AMAE — Agent Control Room</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#121a2d;--line:#263451;--ink:#edf2ff;--muted:#9aa9c4;--accent:#8ab4ff;--good:#8ee0b1}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 20% 0%,#18264a,var(--bg) 55%);color:var(--ink);font:15px system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:32px 18px}.top{display:flex;gap:20px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{margin:0;font-size:30px;letter-spacing:.04em}.sub{color:var(--muted);margin-top:6px}.pill{border:1px solid var(--line);border-radius:999px;padding:8px 12px;color:var(--good)}
+.grid{display:grid;grid-template-columns:1.2fr .8fr;gap:16px;margin-top:24px}.panel{background:#121a2ddd;border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 16px 45px #0003}
+h2{font-size:17px;margin:0 0 14px}label{display:block;color:var(--muted);font-size:13px;margin:12px 0 6px}
+input,textarea{width:100%;background:#0b1222;border:1px solid var(--line);border-radius:10px;color:var(--ink);padding:12px;font:inherit}
+textarea{min-height:110px;resize:vertical}button{background:var(--accent);color:#081326;border:0;border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer;margin-top:12px}
+button.secondary{background:#253656;color:var(--ink)}button:disabled{opacity:.5;cursor:wait}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.muted{color:var(--muted)}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0a1120;border:1px solid var(--line);border-radius:10px;padding:12px;max-height:430px;overflow:auto}
+.stats{display:flex;gap:12px;margin-top:16px}.stat{background:#0b1222;border:1px solid var(--line);border-radius:12px;padding:12px 14px;flex:1}.stat b{font-size:22px;display:block}
+@media(max-width:760px){.grid{grid-template-columns:1fr}.top{align-items:flex-start}}
+</style></head>
+<body><main>
+<div class="top"><div><h1>AMAE <span style="color:var(--accent)">/</span> CONTROL ROOM</h1><div class="sub">Autonomous Multi-Agent Ecosystem · orchestration foundation</div></div><span class="pill" id="health">Checking API…</span></div>
+<div class="stats"><div class="stat"><b id="agentCount">—</b><span class="muted">registered specialists</span></div><div class="stat"><b>9</b><span class="muted">departments</span></div><div class="stat"><b>Human</b><span class="muted">approval boundary</span></div></div>
+<div class="grid"><section class="panel"><h2>Submit a task</h2><label for="key">API key (only needed when configured by the administrator)</label><input id="key" type="password" autocomplete="off" placeholder="Bearer token; kept only in this page session">
+<label for="task">What should AMAE work on?</label><textarea id="task" placeholder="Example: Research a topic, compare options, and prepare a concise report."></textarea>
+<div class="row"><button id="run">Plan and run task</button><button class="secondary" id="load">Refresh agents</button></div>
+<p class="muted" id="message">Task execution currently uses deterministic specialist work outlines. Connect approved model and domain-tool adapters for full specialist work.</p>
+<h2 style="margin-top:22px">Latest result</h2><pre id="result">No task submitted yet.</pre></section>
+<aside class="panel"><h2>Specialist registry</h2><p class="muted">The manager selects specialists based on task keywords and capability profiles.</p><div id="agents" class="muted">Loading agents…</div></aside></div>
+<p class="muted" style="margin-top:22px;font-size:12px">AMAE MVP · Consequential actions such as sending, publishing, purchasing, deleting, and production deployment require human approval.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function headers(){const key=$('key').value.trim();return key?{'Authorization':'Bearer '+key}:{}}
+async function api(path,opts={}){const r=await fetch(path,{...opts,headers:{...headers(),...(opts.headers||{})}});const data=await r.json().catch(()=>({detail:r.statusText}));if(!r.ok)throw new Error(data.detail||'Request failed');return data}
+async function loadAgents(){try{const d=await api('/agents');$('agentCount').textContent=d.count;$('agents').innerHTML=d.agents.map(a=>'<div style="padding:8px 0;border-bottom:1px solid var(--line)"><b>'+a.id+'. '+a.name+'</b><div class="muted" style="font-size:12px">'+a.department+'</div></div>').join('')}catch(e){$('agents').textContent=e.message}}
+async function health(){try{await fetch('/health').then(r=>{if(!r.ok)throw Error();return r.json()});$('health').textContent='API online'}catch{$('health').textContent='API unavailable'}}
+$('run').onclick=async()=>{const task=$('task').value.trim();if(!task){$('message').textContent='Enter a task first.';return}$('run').disabled=true;$('message').textContent='Selecting specialists and running…';try{const d=await api('/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({description:task})});$('result').textContent=JSON.stringify(d,null,2);$('message').textContent='Task completed · '+d.selected_agents.length+' specialists selected.'}catch(e){$('message').textContent=e.message}$('run').disabled=false};
+$('load').onclick=loadAgents;health();loadAgents();
+</script></body></html>
