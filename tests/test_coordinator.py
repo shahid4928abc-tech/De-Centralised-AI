@@ -82,7 +82,7 @@ class CoordinatorTests(unittest.TestCase):
                 if request.agent_id == "SENTINEL":
                     return ModelResponse(
                         task_id=request.task_id, provider=provider_name,
-                        model="fake", content="VERDICT: REVISE\\nEvidence needs verification."
+                        model="fake", content="VERDICT: REVISE\nEvidence needs verification."
                     )
                 return super().generate(request, provider_name)
 
