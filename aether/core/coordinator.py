@@ -291,7 +291,7 @@ class SwarmCoordinator:
                 final_response.content, "text/markdown",
             )
             sentinel_passed = bool(re.search(
-                r"VERDICT\\s*:\\s*PASS\\b", sentinel_review, flags=re.I
+                r"VERDICT\s*:\s*PASS\b", sentinel_review, flags=re.I
             ))
             for result in successful:
                 self.store.transition(
