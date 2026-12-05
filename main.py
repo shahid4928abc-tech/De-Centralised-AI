@@ -1,9 +1,11 @@
 """Command-line entry point for the AETHER local-first foundation."""
 import argparse
 import json
+import sys
 
 from aether.core.config import ConfigError, Settings, load_env_file
 from aether.core.model_router import ModelRouter
+from aether.core.routes import load_routes
 from aether.core.coordinator import SwarmCoordinator
 from aether.agents.roles import AGENT_ROLES
 from aether.memory.task_store import TaskStore
@@ -16,6 +18,7 @@ def main() -> None:
     parser.add_argument("--prompt", help="Send a prompt to the selected provider")
     parser.add_argument("--run-objective", help="Run a complete multi-agent swarm objective")
     parser.add_argument("--provider", default="ollama", help="Registered provider name")
+    parser.add_argument("--routes", help="JSON file choosing a model per agent")
     parser.add_argument("--create-task", help="Create a task with this title")
     parser.add_argument("--description", default="", help="Task description")
     parser.add_argument("--priority", type=int, default=0, help="Task priority")
@@ -53,9 +56,17 @@ def main() -> None:
         return
 
     if args.run_objective:
+        router = ModelRouter(settings)
         provider_map = {agent_id: args.provider for agent_id in AGENT_ROLES}
+        if args.routes:
+            try:
+                provider_map = load_routes(args.routes, router, args.provider)
+            except ConfigError as exc:
+                parser.error(str(exc))
+        for agent_id, name in provider_map.items():
+            print(f"{agent_id} -> {name}", file=sys.stderr)
         coordinator = SwarmCoordinator(
-            router=ModelRouter(settings), store=store, settings=settings,
+            router=router, store=store, settings=settings,
             provider_by_agent=provider_map
         )
         try:

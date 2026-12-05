@@ -1,0 +1,13 @@
+{
+  "providers": {
+    "local-small": {"base_url": "http://localhost:11434/v1", "model": "qwen3:4b"},
+    "local-other": {"base_url": "http://localhost:11434/v1", "model": "llama3.2:3b"}
+  },
+  "agents": {
+    "NEXUS": "local-small",
+    "ATLAS": "local-small",
+    "FORGE": "local-other",
+    "SENTINEL": "local-other",
+    "ORACLE": "local-small"
+  }
+}
