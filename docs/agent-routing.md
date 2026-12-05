@@ -9,14 +9,14 @@ sharing the same task store and coordinator.
 The checked-in `agents.example.json` is a starting point. It routes the roles
 to two model names served by one local Ollama instance:
 
-- NEXUS, ATLAS, and ORACLE use `qwen3:4b`
+- NEXUS, ATLAS, and ORACLE use `qwen3:4b-instruct-2507-q4_K_M`
 - FORGE and SENTINEL use `llama3.2:3b`
 
 Install and start Ollama separately, then make sure each configured model is
 available. For example:
 
 ```powershell
-ollama pull qwen3:4b
+ollama pull qwen3:4b-instruct-2507-q4_K_M
 ollama pull llama3.2:3b
 ```
 

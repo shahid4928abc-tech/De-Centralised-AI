@@ -13,7 +13,7 @@ class OllamaProvider:
     def __init__(
         self,
         base_url: str = "http://127.0.0.1:11434",
-        default_model: str = "qwen3:4b",
+        default_model: str = "qwen3:4b-instruct-2507-q4_K_M",
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.default_model = default_model
@@ -72,11 +72,27 @@ class OllamaProvider:
         request = urllib.request.Request(f"{self.base_url}/api/tags", method="GET")
         try:
             with urllib.request.urlopen(request, timeout=5) as response:
-                response.read()
+                payload = json.loads(response.read().decode("utf-8"))
+            installed = {
+                item.get("name") or item.get("model")
+                for item in payload.get("models", [])
+                if isinstance(item, dict)
+            } if isinstance(payload, dict) else set()
+            if self.default_model not in installed:
+                return ProviderHealth(
+                    provider=self.name,
+                    available=False,
+                    detail=(
+                        f"Model {self.default_model!r} is not installed. "
+                        f"Run: ollama pull {self.default_model}"
+                    ),
+                )
             return ProviderHealth(
-                provider=self.name, available=True, detail="Ollama is reachable."
+                provider=self.name,
+                available=True,
+                detail=f"Ollama and model {self.default_model} are ready.",
             )
-        except (urllib.error.URLError, TimeoutError) as exc:
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
             return ProviderHealth(
                 provider=self.name, available=False, detail=str(exc)
             )

@@ -1,6 +1,6 @@
 {
   "providers": {
-    "local-small": {"base_url": "http://localhost:11434/v1", "model": "qwen3:4b"},
+    "local-small": {"base_url": "http://localhost:11434/v1", "model": "qwen3:4b-instruct-2507-q4_K_M"},
     "local-other": {"base_url": "http://localhost:11434/v1", "model": "llama3.2:3b"}
   },
   "agents": {

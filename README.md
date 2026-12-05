@@ -26,7 +26,7 @@ AI agents around shared objectives.
 
 1. Install Python 3.10 or newer.
 2. Install and start [Ollama](https://ollama.com/), then pull a model such as
-   `qwen3:4b`.
+   `qwen3:4b-instruct-2507-q4_K_M`.
 3. Copy `.env.example` to `.env` and adjust local settings if needed.
 4. Run:
 

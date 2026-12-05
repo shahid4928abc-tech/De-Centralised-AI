@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -99,8 +100,29 @@ class ProviderErrorTests(unittest.TestCase):
         self.assertEqual(response.status, "error")
         self.assertTrue(response.retryable)
 
+    def test_ollama_health_requires_the_selected_model(self):
+        provider = OllamaProvider(default_model="qwen3:4b-instruct-2507-q4_K_M")
+        payload = {"models": [{"name": "qwen3:4b-instruct-2507-q4_K_M"}]}
+        with patch("urllib.request.urlopen", return_value=io.BytesIO(
+            json.dumps(payload).encode("utf-8")
+        )):
+            self.assertTrue(provider.health_check().available)
+
+        with patch("urllib.request.urlopen", return_value=io.BytesIO(
+            json.dumps({"models": []}).encode("utf-8")
+        )):
+            health = provider.health_check()
+        self.assertFalse(health.available)
+        self.assertIn("ollama pull qwen3:4b-instruct-2507-q4_K_M", health.detail)
+
 
 class ConfigTests(unittest.TestCase):
+    def test_default_model_is_non_thinking_qwen_instruct(self):
+        self.assertEqual(
+            Settings().ollama_model,
+            "qwen3:4b-instruct-2507-q4_K_M",
+        )
+
     def test_bad_values_name_the_variable(self):
         for value in ("abc", "-1", "nan"):
             with patch.dict(os.environ, {"AETHER_API_BUDGET_USD": value}):

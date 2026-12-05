@@ -39,7 +39,7 @@ def _number(name: str, default: str, kind: type, minimum: float):
 @dataclass(frozen=True)
 class Settings:
     ollama_base_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "qwen3:4b"
+    ollama_model: str = "qwen3:4b-instruct-2507-q4_K_M"
     max_concurrent_tasks: int = 3
     max_retries: int = 2
     allow_paid_apis: bool = False
@@ -61,7 +61,7 @@ class Settings:
             ollama_base_url=os.getenv(
                 "OLLAMA_BASE_URL", "http://127.0.0.1:11434"
             ),
-            ollama_model=os.getenv("OLLAMA_MODEL", "qwen3:4b"),
+            ollama_model=os.getenv("OLLAMA_MODEL", "qwen3:4b-instruct-2507-q4_K_M"),
             max_concurrent_tasks=_number(
                 "AETHER_MAX_CONCURRENT_TASKS", "3", int, 1
             ),
