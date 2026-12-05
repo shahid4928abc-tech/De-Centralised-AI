@@ -62,6 +62,11 @@ class CoordinatorTests(unittest.TestCase):
         self.assertIn("ORACLE", [call[0] for call in self.router.calls])
         parent = self.store.get_task(result["task_id"])
         self.assertEqual(parent["status"], "COMPLETED")
+        for worker in result["workers"]:
+            self.assertEqual(
+                self.store.get_task(worker["task_id"])["parent_task_id"],
+                result["task_id"],
+            )
         self.assertEqual(len(self.store.get_artifacts(result["task_id"])), 4)
 
     def test_worker_roles_are_distinct_from_provider_identity(self):
@@ -93,9 +98,9 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual(result["status"], "NEEDS_REVISION")
         self.assertEqual(self.store.get_task(result["task_id"])["status"], "NEEDS_REVISION")
         for worker in result["workers"]:
-            self.assertEqual(
-                self.store.get_task(worker["task_id"])["status"], "NEEDS_REVISION"
-            )
+            worker_task = self.store.get_task(worker["task_id"])
+            self.assertEqual(worker_task["status"], "NEEDS_REVISION")
+            self.assertEqual(worker_task["parent_task_id"], result["task_id"])
 
     def test_empty_objective_is_rejected(self):
         with self.assertRaises(ValueError):
