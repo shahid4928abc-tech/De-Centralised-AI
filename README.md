@@ -13,6 +13,7 @@ AI agents around shared objectives.
 - Optional OpenAI, Anthropic, and xAI API adapters
 - Explicit provider registry and routing
 - Five logical agent roles: NEXUS, ATLAS, FORGE, SENTINEL, and ORACLE
+- Multi-agent coordinator: plan, parallel work, independent review, synthesis
 - SQLite task, message, and artifact persistence
 - Task-state transition validation
 - CLI for provider checks, prompts, and task management
@@ -30,6 +31,7 @@ AI agents around shared objectives.
 ```bash
 python main.py --health
 python main.py --prompt "Explain the role of NEXUS in AETHER."
+python main.py --run-objective "Research a free-first architecture for AETHER"
 python main.py --create-task "Research provider options"
 python main.py --list-tasks
 python -m unittest discover -s tests -v
@@ -51,6 +53,7 @@ provider-specific cost tracking is implemented.
 - [Provider architecture](docs/provider-architecture.md)
 - [Provider setup](docs/provider-setup.md)
 - [Task memory](docs/task-memory.md)
+- [Swarm coordinator](docs/swarm-coordinator.md)
 
 ## Security notes
 
