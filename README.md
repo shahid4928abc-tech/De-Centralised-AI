@@ -13,10 +13,11 @@ AI agents around shared objectives.
 - Optional OpenAI, Anthropic, and xAI API adapters
 - Explicit provider registry and routing
 - Five logical agent roles: NEXUS, ATLAS, FORGE, SENTINEL, and ORACLE
-- Environment-based settings with paid APIs disabled by default
-- Secret-safe `.gitignore` and `.env.example`
-- Minimal CLI health check and prompt runner
+- SQLite task, message, and artifact persistence
+- Task-state transition validation
+- CLI for provider checks, prompts, and task management
 - Initial unit tests and GitHub Actions test workflow
+- Secret-safe configuration; paid APIs disabled by default
 
 ## Quick start
 
@@ -29,26 +30,36 @@ AI agents around shared objectives.
 ```bash
 python main.py --health
 python main.py --prompt "Explain the role of NEXUS in AETHER."
+python main.py --create-task "Research provider options" --agent ATLAS
+python main.py --list-tasks
 python -m unittest discover -s tests -v
 ```
 
+To assign a task, copy its task ID from the create-task output:
+
+```bash
+python main.py --assign-task TASK_ID --agent ATLAS
+```
+
 The initial version uses Python's standard library and does not require cloud
-API keys. Cloud adapters are opt-in. The activation variables are not yet a
-complete usage meter or hard spending cap; keep paid APIs disabled until
-provider-specific usage tracking is implemented.
+API keys. Cloud adapters are opt-in. The paid API activation flags are not yet
+a complete usage meter or hard spending cap; keep paid APIs disabled until
+provider-specific cost tracking is implemented.
 
 ## Architecture
 
 - [Provider architecture](docs/provider-architecture.md)
 - [Provider setup](docs/provider-setup.md)
+- [Task memory](docs/task-memory.md)
 
 ## Security notes
 
 - Never commit `.env` files or API keys.
 - Paid APIs are disabled by default.
 - Do not enable paid APIs until you intentionally configure credentials and
-  implement a spending control appropriate to your account.
+  implement spending controls appropriate to your account.
 - Web-account contributions can be imported manually; this project does not
   bypass provider access controls.
+- The SQLite database is local and must not be exposed directly over a network.
 - Model output is data, not permission to execute commands or take external
   actions.
