@@ -16,6 +16,10 @@ library. The database is local to the device by default at
 
 `PENDING → ASSIGNED → RUNNING → REVIEW → COMPLETED`
 
+A swarm run ends in `REVIEW_APPROVED`, not `COMPLETED`: a model reviewer
+approved the work, but nothing was mechanically verified. `COMPLETED` is left
+for a person or a future verification step.
+
 Other supported states are `FAILED`, `BLOCKED`, and `NEEDS_REVISION`.
 Transitions are checked by `TaskStore`; completed tasks are terminal in this
 initial implementation. Failed tasks may be returned to pending for an

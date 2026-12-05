@@ -1,8 +1,10 @@
 """Multi-agent objective coordinator for the AETHER SWARM MVP."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
+import random
 import re
-from typing import Any
+import time
+from typing import Any, Callable
 
 from ..agents.roles import AGENT_ROLES, get_role
 from ..memory.task_store import TaskStore
@@ -13,6 +15,17 @@ from .model_router import ModelRouter
 
 WORKER_ROLES = {"ATLAS", "FORGE"}
 MAX_TASKS = 5
+MAX_BACKOFF_SECONDS = 8.0
+VERDICT_LINE = re.compile(r"VERDICT\s*:\s*PASS\s*\.?", flags=re.I)
+
+
+def review_approved(review: str) -> bool:
+    """True only if the first non-empty line of a review is a PASS verdict."""
+    lines = [line.strip() for line in review.splitlines() if line.strip()]
+    if not lines:
+        return False
+    first = lines[0].replace("*", "").lstrip("# ").strip()
+    return VERDICT_LINE.fullmatch(first) is not None
 
 
 class CoordinationError(RuntimeError):
@@ -33,10 +46,12 @@ class SwarmCoordinator:
         store: TaskStore | None = None,
         settings: Settings | None = None,
         provider_by_agent: dict[str, str] | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
+        self._sleep = sleep
         self.settings = settings or Settings.from_env()
         self.router = router or ModelRouter(self.settings)
-        self.store = store or TaskStore()
+        self.store = store or TaskStore(self.settings.database_path)
         self.provider_by_agent = {
             key.upper(): value
             for key, value in (provider_by_agent or {}).items()
@@ -75,8 +90,10 @@ class SwarmCoordinator:
             last_response = response
             if response.status == "success" and response.content.strip():
                 return response
-            if attempt < self.settings.max_retries:
-                continue
+            if not response.retryable or attempt == self.settings.max_retries:
+                break
+            delay = min(2.0 ** attempt, MAX_BACKOFF_SECONDS)
+            self._sleep(delay + random.uniform(0, 0.5))
         detail = (
             last_response.error if last_response else "No provider response"
         )
@@ -217,7 +234,8 @@ class SwarmCoordinator:
             f"Collected work:\n{evidence}\n\n"
             "Review the work independently. Identify concrete strengths, "
             "gaps, unsupported claims, risks, and recommended corrections. "
-            "For SENTINEL, begin with VERDICT: PASS or VERDICT: REVISE. "
+            "For SENTINEL, the first line must be exactly VERDICT: PASS or "
+            "VERDICT: REVISE. "
             "For ORACLE, challenge assumptions and compare alternatives. "
             "Do not claim to have run tests or checked sources unless evidence "
             "is included in the supplied work."
@@ -291,19 +309,18 @@ class SwarmCoordinator:
                 parent_id, "final-result.md",
                 final_response.content, "text/markdown",
             )
-            sentinel_passed = bool(re.search(
-                r"VERDICT\s*:\s*PASS\b", sentinel_review, flags=re.I
-            ))
+            sentinel_passed = review_approved(sentinel_review)
             for result in successful:
                 self.store.transition(
                     result["task_id"],
-                    "COMPLETED" if sentinel_passed else "NEEDS_REVISION",
+                    "REVIEW_APPROVED" if sentinel_passed else "NEEDS_REVISION",
                 )
             self.store.transition(
                 parent_id, "REVIEW", result=final_response.content
             )
             final_status = (
-                "COMPLETED" if sentinel_passed and not failed else "NEEDS_REVISION"
+                "REVIEW_APPROVED" if sentinel_passed and not failed
+                else "NEEDS_REVISION"
             )
             self.store.transition(parent_id, final_status)
             return {
@@ -316,6 +333,13 @@ class SwarmCoordinator:
                 "result": final_response.content,
             }
         except Exception as exc:
+            # Finished but unreviewed worker output must not stay in REVIEW.
+            for task in self.store.list_tasks("REVIEW"):
+                if task["parent_task_id"] == parent_id:
+                    self.store.transition(
+                        task["task_id"], "NEEDS_REVISION",
+                        error=f"Run stopped before review finished: {exc}",
+                    )
             current = self.store.get_task(parent_id)
             if current and current["status"] in {"RUNNING", "REVIEW"}:
                 self.store.transition(parent_id, "FAILED", error=str(exc))

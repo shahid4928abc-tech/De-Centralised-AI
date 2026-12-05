@@ -18,9 +18,9 @@ class ModelRouter:
                 self.settings.ollama_base_url, self.settings.ollama_model
             ),
             "manual": ManualImportProvider(),
-            "openai": OpenAIProvider(),
-            "anthropic": AnthropicProvider(),
-            "xai": XAIProvider(),
+            "openai": OpenAIProvider(settings=self.settings),
+            "anthropic": AnthropicProvider(settings=self.settings),
+            "xai": XAIProvider(settings=self.settings),
         }
 
     def register(self, provider: ModelProvider) -> None:

@@ -29,7 +29,10 @@ silently send prompts or private data to another provider.
 
 - Plans are limited to five worker tasks.
 - Concurrency is bounded by `AETHER_MAX_CONCURRENT_TASKS`.
-- Retries are bounded by `AETHER_MAX_RETRIES`.
+- Retries are bounded by `AETHER_MAX_RETRIES`, use exponential backoff, and
+  happen only for failures marked safe to retry. Cloud timeouts are not
+  retried, because the request may already have been billed.
+- Only a review whose first line is `VERDICT: PASS` yields `REVIEW_APPROVED`.
 - The coordinator only asks models for text; it does not execute generated
   shell commands, code, browser actions, or external transactions.
 - API credentials remain in local environment variables.

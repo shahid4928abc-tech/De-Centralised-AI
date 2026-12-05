@@ -2,6 +2,7 @@
 import argparse
 import json
 
+from aether.core.config import ConfigError, Settings, load_env_file
 from aether.core.model_router import ModelRouter
 from aether.core.coordinator import SwarmCoordinator
 from aether.agents.roles import AGENT_ROLES
@@ -22,14 +23,19 @@ def main() -> None:
     parser.add_argument("--assign-task", metavar="TASK_ID", help="Assign a task")
     parser.add_argument("--agent", help="Agent ID for --assign-task")
     args = parser.parse_args()
+    load_env_file()
+    try:
+        settings = Settings.from_env()
+    except ConfigError as exc:
+        parser.error(str(exc))
 
     if args.health:
-        router = ModelRouter()
+        router = ModelRouter(settings)
         for name, available in router.health().items():
             print(f"{name}: {'configured' if available else 'not configured'}")
         return
 
-    store = TaskStore()
+    store = TaskStore(settings.database_path)
     if args.create_task:
         task = store.create_task(args.create_task, args.description, args.priority)
         print(json.dumps(task, indent=2))
@@ -49,7 +55,8 @@ def main() -> None:
     if args.run_objective:
         provider_map = {agent_id: args.provider for agent_id in AGENT_ROLES}
         coordinator = SwarmCoordinator(
-            router=ModelRouter(), store=store, provider_by_agent=provider_map
+            router=ModelRouter(settings), store=store, settings=settings,
+            provider_by_agent=provider_map
         )
         try:
             result = coordinator.run(args.run_objective)
@@ -70,7 +77,7 @@ def main() -> None:
             purpose="interactive",
             prompt=args.prompt,
         )
-        response = ModelRouter().generate(request, args.provider)
+        response = ModelRouter(settings).generate(request, args.provider)
         if response.status != "success":
             raise SystemExit(f"Provider error: {response.error}")
         print(response.content)

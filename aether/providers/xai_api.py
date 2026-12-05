@@ -1,6 +1,7 @@
 """Opt-in xAI chat-completions adapter."""
 import os
 
+from ..core.config import Settings
 from .base import ModelRequest, ModelResponse, ProviderHealth
 from .http_json import ProviderHTTPError, post_json
 
@@ -9,14 +10,15 @@ class XAIProvider:
     name = "xai"
     endpoint = "https://api.x.ai/v1/chat/completions"
 
-    def __init__(self, api_key: str | None = None, default_model: str | None = None):
+    def __init__(self, api_key: str | None = None, default_model: str | None = None,
+                 settings: Settings | None = None):
+        self.settings = settings
         self.api_key = api_key if api_key is not None else os.getenv("XAI_API_KEY", "")
         self.default_model = default_model or os.getenv("XAI_MODEL", "")
 
     def _check_enabled(self) -> None:
-        allowed = os.getenv("AETHER_ALLOW_PAID_APIS", "false").lower() == "true"
-        budget = float(os.getenv("AETHER_API_BUDGET_USD", "0"))
-        if not allowed or budget <= 0:
+        settings = self.settings or Settings.from_env()
+        if not settings.paid_apis_enabled:
             raise RuntimeError(
                 "Paid API calls are disabled. Set AETHER_ALLOW_PAID_APIS=true "
                 "and configure a positive AETHER_API_BUDGET_USD intentionally."
@@ -54,7 +56,8 @@ class XAIProvider:
         except (ProviderHTTPError, RuntimeError, ValueError) as exc:
             return ModelResponse(
                 task_id=request.task_id, provider=self.name, model=model,
-                content="", status="error", error=str(exc)
+                content="", status="error", error=str(exc),
+                retryable=getattr(exc, "retryable", False),
             )
 
     def health_check(self) -> ProviderHealth:
