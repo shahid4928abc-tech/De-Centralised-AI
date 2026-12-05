@@ -23,6 +23,7 @@ def main() -> None:
     parser.add_argument("--description", default="", help="Task description")
     parser.add_argument("--priority", type=int, default=0, help="Task priority")
     parser.add_argument("--list-tasks", action="store_true", help="List stored tasks")
+    parser.add_argument("--show-task", metavar="TASK_ID", help="Show a task with its messages and artifacts")
     parser.add_argument("--assign-task", metavar="TASK_ID", help="Assign a task")
     parser.add_argument("--agent", help="Agent ID for --assign-task")
     args = parser.parse_args()
@@ -46,6 +47,13 @@ def main() -> None:
 
     if args.list_tasks:
         print(json.dumps(store.list_tasks(), indent=2))
+        return
+
+    if args.show_task:
+        bundle = store.get_task_bundle(args.show_task)
+        if bundle is None:
+            raise SystemExit(f"Task not found: {args.show_task}")
+        print(json.dumps(bundle, indent=2, ensure_ascii=False))
         return
 
     if args.assign_task:

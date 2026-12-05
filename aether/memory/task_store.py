@@ -20,7 +20,6 @@ TRANSITIONS = {
     "REVIEW": {
         "REVIEW_APPROVED", "COMPLETED", "NEEDS_REVISION", "FAILED", "BLOCKED",
     },
-    # A model reviewer approved; nothing has been mechanically verified.
     "REVIEW_APPROVED": {"COMPLETED", "NEEDS_REVISION"},
     "NEEDS_REVISION": {"ASSIGNED", "RUNNING", "FAILED", "BLOCKED"},
     "BLOCKED": {"PENDING", "ASSIGNED", "FAILED"},
@@ -82,13 +81,29 @@ class TaskStore:
                 rows = db.execute(
                     """SELECT * FROM tasks WHERE status = ?
                        ORDER BY priority DESC, created_at""",
-                    (status.upper(),),
+                    (status.upper(),)
                 ).fetchall()
             else:
                 rows = db.execute(
                     "SELECT * FROM tasks ORDER BY priority DESC, created_at"
                 ).fetchall()
         return [dict(row) for row in rows]
+
+    def get_task_bundle(self, task_id: str) -> dict | None:
+        """Return one task with its child tasks, messages, and artifacts."""
+        task = self.get_task(task_id)
+        if task is None:
+            return None
+        children = [
+            item for item in self.list_tasks()
+            if item["parent_task_id"] == task_id
+        ]
+        return {
+            "task": task,
+            "children": children,
+            "messages": self.get_messages(task_id),
+            "artifacts": self.get_artifacts(task_id),
+        }
 
     def assign_task(self, task_id: str, agent_id: str) -> dict:
         if not agent_id.strip():
@@ -166,7 +181,7 @@ class TaskStore:
         with self._connection() as db:
             rows = db.execute(
                 "SELECT * FROM messages WHERE task_id = ? ORDER BY created_at",
-                (task_id,),
+                (task_id,)
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -174,6 +189,6 @@ class TaskStore:
         with self._connection() as db:
             rows = db.execute(
                 "SELECT * FROM artifacts WHERE task_id = ? ORDER BY created_at",
-                (task_id,),
+                (task_id,)
             ).fetchall()
         return [dict(row) for row in rows]

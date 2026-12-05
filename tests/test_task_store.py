@@ -18,17 +18,13 @@ class TaskStoreTests(unittest.TestCase):
         task = self.store.create_task("Research providers", priority=2)
         task_id = task["task_id"]
         self.assertEqual(task["status"], "PENDING")
-
         task = self.store.assign_task(task_id, "atlas")
         self.assertEqual(task["assigned_agent"], "ATLAS")
         self.assertEqual(task["status"], "ASSIGNED")
-
         task = self.store.transition(task_id, "RUNNING")
         self.assertEqual(task["status"], "RUNNING")
-
         task = self.store.transition(task_id, "REVIEW", result="Findings ready")
         self.assertEqual(task["result"], "Findings ready")
-
         task = self.store.transition(task_id, "COMPLETED")
         self.assertEqual(task["status"], "COMPLETED")
         self.assertEqual(self.store.get_task(task_id)["status"], "COMPLETED")
@@ -45,6 +41,23 @@ class TaskStoreTests(unittest.TestCase):
         self.store.add_artifact(task_id, "findings.txt", "Evidence details")
         self.assertEqual(len(self.store.get_messages(task_id)), 1)
         self.assertEqual(self.store.get_artifacts(task_id)[0]["name"], "findings.txt")
+
+    def test_task_bundle_contains_child_tasks_messages_and_artifacts(self):
+        parent = self.store.create_task("Run AETHER objective")
+        parent_id = parent["task_id"]
+        child = self.store.create_task(
+            "Research provider options", parent_task_id=parent_id
+        )
+        self.store.add_message("NEXUS", "ATLAS", "TASK_ASSIGNMENT", "Research", parent_id)
+        self.store.add_artifact(parent_id, "plan.json", '{"tasks": []}', "application/json")
+        bundle = self.store.get_task_bundle(parent_id)
+        self.assertEqual(bundle["task"]["task_id"], parent_id)
+        self.assertEqual([item["task_id"] for item in bundle["children"]], [child["task_id"]])
+        self.assertEqual(bundle["messages"][0]["message_type"], "TASK_ASSIGNMENT")
+        self.assertEqual(bundle["artifacts"][0]["name"], "plan.json")
+
+    def test_missing_task_bundle_returns_none(self):
+        self.assertIsNone(self.store.get_task_bundle("missing"))
 
     def test_missing_task_raises(self):
         with self.assertRaises(KeyError):

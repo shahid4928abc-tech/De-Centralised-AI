@@ -34,6 +34,7 @@ python main.py --prompt "Explain the role of NEXUS in AETHER."
 python main.py --run-objective "Research a free-first architecture for AETHER"
 python main.py --create-task "Research provider options"
 python main.py --list-tasks
+python main.py --show-task TASK_ID
 python -m unittest discover -s tests -v
 ```
 
@@ -52,7 +53,7 @@ provider-specific cost tracking is implemented.
 
 - [Provider architecture](docs/provider-architecture.md)
 - [Provider setup](docs/provider-setup.md)
-- [Task memory](docs/task-memory.md)
+- [Task memory and run inspection](docs/task-memory.md)
 - [Swarm coordinator](docs/swarm-coordinator.md)
 
 ## Security notes
