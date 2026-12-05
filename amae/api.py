@@ -1,6 +1,8 @@
 """FastAPI entry point."""
 import os
+from pathlib import Path
 from fastapi import FastAPI, HTTPException, Header
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from .catalog import AgentRegistry
 from .orchestrator import SupremeManager
@@ -18,6 +20,10 @@ def authorize(authorization: str|None):
     expected=os.getenv("AMAE_API_KEY")
     if expected and authorization != f"Bearer {expected}": raise HTTPException(401,"Invalid API token")
     if not expected and os.getenv("RAILWAY_ENVIRONMENT"): raise HTTPException(503,"Set AMAE_API_KEY before exposing this service")
+
+@app.get("/",include_in_schema=False)
+def dashboard():
+    return FileResponse(Path(__file__).resolve().parent.parent / "web" / "index.html")
 
 @app.get("/health")
 def health(): return {"status":"ok","service":"amae","version":"0.1.0"}
