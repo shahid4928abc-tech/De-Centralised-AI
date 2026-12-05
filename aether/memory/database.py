@@ -41,12 +41,27 @@ CREATE TABLE IF NOT EXISTS artifacts (
     FOREIGN KEY(task_id) REFERENCES tasks(task_id)
 );
 
+CREATE TABLE IF NOT EXISTS agent_proposals (
+    proposal_id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    rationale TEXT NOT NULL DEFAULT '',
+    priority INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    task_id TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(task_id) REFERENCES tasks(task_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_tasks_status_priority
     ON tasks(status, priority DESC, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_task
     ON messages(task_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_artifacts_task
     ON artifacts(task_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_agent_proposals_status
+    ON agent_proposals(status, priority DESC, created_at);
 """
 
 

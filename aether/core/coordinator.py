@@ -344,3 +344,67 @@ class SwarmCoordinator:
             if current and current["status"] in {"RUNNING", "REVIEW"}:
                 self.store.transition(parent_id, "FAILED", error=str(exc))
             raise
+
+    def discover_work(self, objective: str) -> dict:
+        """Ask every logical agent to propose bounded work for human review."""
+        import uuid
+
+        objective = objective.strip()
+        if not objective:
+            raise ValueError("Discovery objective cannot be empty.")
+        discovery_id = f"discovery-{uuid.uuid4()}"
+        proposals = []
+        failures = []
+        for agent_id in AGENT_ROLES:
+            prompt = (
+                "Independently inspect the objective and identify up to two "
+                "useful, concrete follow-up tasks that this agent is qualified "
+                "to perform. Do not repeat work that is already complete. "
+                "If no useful work exists, return an empty proposals array. "
+                "Return ONLY JSON with this shape: "
+                '{"proposals":[{"title":"short title","description":"self-contained '
+                'task instructions","rationale":"why this matters","priority":1}]}. '
+                "Priority must be an integer from 1 to 10. Do not ask for secrets, "
+                "unrestricted command execution, purchases, account changes, or "
+                "other external side effects. Proposals are suggestions only; "
+                "a human must approve them before they become tasks.\n\n"
+                f"OBJECTIVE:\n{objective}"
+            )
+            try:
+                response = self._call(
+                    agent_id, discovery_id, "autonomous_discovery", prompt, 1200
+                )
+                payload = self._json_object(response.content)
+                items = payload.get("proposals")
+                if not isinstance(items, list) or len(items) > 2:
+                    raise CoordinationError(
+                        f"{agent_id} must return a proposals array with at most two items."
+                    )
+                for item in items:
+                    if not isinstance(item, dict):
+                        raise CoordinationError("Each proposal must be a JSON object.")
+                    title = item.get("title")
+                    description = item.get("description")
+                    rationale = item.get("rationale", "")
+                    priority = item.get("priority", 1)
+                    if not all(isinstance(value, str) for value in
+                               (title, description, rationale)):
+                        raise CoordinationError("Proposal text fields must be strings.")
+                    if not title.strip() or not description.strip():
+                        raise CoordinationError("Proposal title and description are required.")
+                    if len(title) > 160 or len(description) > 8000 or len(rationale) > 4000:
+                        raise CoordinationError("Proposal text exceeds the allowed size.")
+                    if isinstance(priority, bool) or not isinstance(priority, int):
+                        raise CoordinationError("Proposal priority must be an integer.")
+                    if not 1 <= priority <= 10:
+                        raise CoordinationError("Proposal priority must be from 1 to 10.")
+                    proposals.append(self.store.create_proposal(
+                        agent_id, title, description, rationale, priority
+                    ))
+            except Exception as exc:
+                failures.append({"agent": agent_id, "error": str(exc)})
+        return {
+            "discovery_id": discovery_id,
+            "proposals": proposals,
+            "failures": failures,
+        }

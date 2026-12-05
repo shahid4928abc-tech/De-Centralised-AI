@@ -12,11 +12,25 @@ from aether.memory.task_store import TaskStore
 from aether.providers.base import ModelRequest
 
 
+def routed_coordinator(settings, store, provider, routes_file):
+    router = ModelRouter(settings)
+    provider_map = {agent_id: provider for agent_id in AGENT_ROLES}
+    if routes_file:
+        provider_map = load_routes(routes_file, router, provider)
+    for agent_id, name in provider_map.items():
+        print(f"{agent_id} -> {name}", file=sys.stderr)
+    return SwarmCoordinator(
+        router=router, store=store, settings=settings,
+        provider_by_agent=provider_map,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="AETHER local-first swarm foundation")
     parser.add_argument("--health", action="store_true", help="Check provider configuration")
     parser.add_argument("--prompt", help="Send a prompt to the selected provider")
     parser.add_argument("--run-objective", help="Run a complete multi-agent swarm objective")
+    parser.add_argument("--discover-work", help="Ask agents to propose useful follow-up tasks")
     parser.add_argument("--provider", default="ollama", help="Registered provider name")
     parser.add_argument("--routes", help="JSON file choosing a model per agent")
     parser.add_argument("--create-task", help="Create a task with this title")
@@ -25,7 +39,14 @@ def main() -> None:
     parser.add_argument("--list-tasks", action="store_true", help="List stored tasks")
     parser.add_argument("--show-task", metavar="TASK_ID", help="Show a task with its messages and artifacts")
     parser.add_argument("--assign-task", metavar="TASK_ID", help="Assign a task")
-    parser.add_argument("--agent", help="Agent ID for --assign-task")
+    parser.add_argument("--agent", help="Agent ID for task or mailbox operation")
+    parser.add_argument("--inbox", metavar="AGENT", help="Show pending messages for an agent")
+    parser.add_argument("--claim-message", metavar="MESSAGE_ID", help="Claim a message for --agent")
+    parser.add_argument("--complete-message", metavar="MESSAGE_ID", help="Acknowledge a claimed message")
+    parser.add_argument("--release-message", metavar="MESSAGE_ID", help="Return a claimed message to its inbox")
+    parser.add_argument("--list-proposals", action="store_true", help="List agent-generated work proposals")
+    parser.add_argument("--approve-proposal", metavar="PROPOSAL_ID", help="Approve a proposal and create a task")
+    parser.add_argument("--reject-proposal", metavar="PROPOSAL_ID", help="Reject a proposal")
     args = parser.parse_args()
     load_env_file()
     try:
@@ -44,40 +65,70 @@ def main() -> None:
         task = store.create_task(args.create_task, args.description, args.priority)
         print(json.dumps(task, indent=2))
         return
-
     if args.list_tasks:
         print(json.dumps(store.list_tasks(), indent=2))
         return
-
     if args.show_task:
         bundle = store.get_task_bundle(args.show_task)
         if bundle is None:
             raise SystemExit(f"Task not found: {args.show_task}")
         print(json.dumps(bundle, indent=2, ensure_ascii=False))
         return
-
     if args.assign_task:
         if not args.agent:
             parser.error("--assign-task requires --agent")
-        task = store.assign_task(args.assign_task, args.agent)
-        print(json.dumps(task, indent=2))
+        print(json.dumps(store.assign_task(args.assign_task, args.agent), indent=2))
         return
-
-    if args.run_objective:
-        router = ModelRouter(settings)
-        provider_map = {agent_id: args.provider for agent_id in AGENT_ROLES}
-        if args.routes:
-            try:
-                provider_map = load_routes(args.routes, router, args.provider)
-            except ConfigError as exc:
-                parser.error(str(exc))
-        for agent_id, name in provider_map.items():
-            print(f"{agent_id} -> {name}", file=sys.stderr)
-        coordinator = SwarmCoordinator(
-            router=router, store=store, settings=settings,
-            provider_by_agent=provider_map
+    if args.inbox:
+        print(json.dumps(store.get_inbox(args.inbox, include_claimed=True), indent=2))
+        return
+    if args.claim_message:
+        if not args.agent:
+            parser.error("--claim-message requires --agent")
+        message = store.claim_message(args.claim_message, args.agent)
+        if message is None:
+            raise SystemExit("Message is unavailable, already claimed, or addressed to another agent.")
+        print(json.dumps(message, indent=2))
+        return
+    if args.complete_message or args.release_message:
+        if not args.agent:
+            parser.error("Message acknowledgement or release requires --agent")
+        if args.complete_message and args.release_message:
+            parser.error("Choose either --complete-message or --release-message")
+        message_id = args.complete_message or args.release_message
+        changed = (
+            store.complete_message(message_id, args.agent)
+            if args.complete_message
+            else store.release_message(message_id, args.agent)
         )
+        if not changed:
+            raise SystemExit("Message was not changed; check its recipient and status.")
+        print("Message acknowledged." if args.complete_message else "Message returned to inbox.")
+        return
+    if args.list_proposals:
+        print(json.dumps(store.list_proposals(), indent=2, ensure_ascii=False))
+        return
+    if args.approve_proposal:
+        print(json.dumps(store.approve_proposal(args.approve_proposal), indent=2))
+        return
+    if args.reject_proposal:
+        print(json.dumps(store.reject_proposal(args.reject_proposal), indent=2))
+        return
+    if args.discover_work:
         try:
+            coordinator = routed_coordinator(
+                settings, store, args.provider, args.routes
+            )
+            result = coordinator.discover_work(args.discover_work)
+        except (ConfigError, Exception) as exc:
+            raise SystemExit(f"Work discovery failed: {exc}") from exc
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return
+    if args.run_objective:
+        try:
+            coordinator = routed_coordinator(
+                settings, store, args.provider, args.routes
+            )
             result = coordinator.run(args.run_objective)
         except Exception as exc:
             raise SystemExit(f"Swarm failed: {exc}") from exc
@@ -88,20 +139,16 @@ def main() -> None:
             "result": result["result"],
         }, indent=2))
         return
-
     if args.prompt:
         request = ModelRequest(
-            task_id="cli-001",
-            agent_id="NEXUS",
-            purpose="interactive",
-            prompt=args.prompt,
+            task_id="cli-001", agent_id="NEXUS",
+            purpose="interactive", prompt=args.prompt,
         )
         response = ModelRouter(settings).generate(request, args.provider)
         if response.status != "success":
             raise SystemExit(f"Provider error: {response.error}")
         print(response.content)
         return
-
     parser.print_help()
 
 

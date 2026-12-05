@@ -16,7 +16,9 @@ AI agents around shared objectives.
 - Multi-agent coordinator: plan, parallel work, independent review, synthesis
 - SQLite task, message, and artifact persistence
 - Task-state transition validation
-- CLI for provider checks, prompts, and task management
+- Recipient-addressed mailbox with atomic claims and duplicate relay protection
+- Agent-generated work proposals with human approval before task creation
+- CLI for provider checks, prompts, task management, and agent collaboration
 - Initial unit tests and GitHub Actions test workflow
 - Secret-safe configuration; paid APIs disabled by default
 
@@ -32,10 +34,18 @@ AI agents around shared objectives.
 python main.py --health
 python main.py --prompt "Explain the role of NEXUS in AETHER."
 python main.py --run-objective "Research a free-first architecture for AETHER"
+python main.py --discover-work "Improve AETHER's collaboration capabilities"
+python main.py --list-proposals
 python main.py --create-task "Research provider options"
 python main.py --list-tasks
-python main.py --show-task TASK_ID
 python -m unittest discover -s tests -v
+```
+
+Review proposed work before accepting it:
+
+```bash
+python main.py --approve-proposal PROPOSAL_ID
+python main.py --reject-proposal PROPOSAL_ID
 ```
 
 To assign a task, copy its task ID from the create-task output:
@@ -53,7 +63,10 @@ provider-specific cost tracking is implemented.
 
 - [Provider architecture](docs/provider-architecture.md)
 - [Provider setup](docs/provider-setup.md)
+- [Agent routing](docs/agent-routing.md)
 - [Task memory and run inspection](docs/task-memory.md)
+- [Agent mailbox](docs/agent-mailbox.md)
+- [Autonomous work discovery](docs/autonomous-discovery.md)
 - [Swarm coordinator](docs/swarm-coordinator.md)
 
 ## Security notes
@@ -67,7 +80,4 @@ provider-specific cost tracking is implemented.
 - The SQLite database is local and must not be exposed directly over a network.
 - Model output is data, not permission to execute commands or take external
   actions.
-
-## Per-agent model routing
-
-See [Agent routing](docs/agent-routing.md) for configuring a different model for each logical role and running the swarm with --routes.
+- Agent-generated proposals require human approval before becoming tasks.

@@ -53,7 +53,6 @@ class TaskStoreTests(unittest.TestCase):
         self.store.add_artifact(parent_id, "plan.json", '{"tasks": []}', "application/json")
         self.store.add_message("ATLAS", "NEXUS", "FINDING", "Research completed", child_id)
         self.store.add_artifact(child_id, "worker-result.md", "Findings", "text/markdown")
-
         bundle = self.store.get_task_bundle(parent_id)
         self.assertEqual(bundle["task"]["task_id"], parent_id)
         self.assertEqual(bundle["messages"][0]["message_type"], "PLAN")
@@ -74,6 +73,47 @@ class TaskStoreTests(unittest.TestCase):
     def test_blank_task_title_is_rejected(self):
         with self.assertRaises(ValueError):
             self.store.create_task("  ")
+
+    def test_agent_mailbox_claim_and_acknowledgement(self):
+        message = self.store.add_message("ATLAS", "NEXUS", "FINDING", "Research is ready")
+        message_id = message["message_id"]
+        self.assertEqual(len(self.store.get_inbox("nexus")), 1)
+        claimed = self.store.claim_message(message_id, "NEXUS")
+        self.assertEqual(claimed["status"], "claimed")
+        self.assertEqual(self.store.get_inbox("NEXUS"), [])
+        self.assertFalse(self.store.complete_message(message_id, "ATLAS"))
+        self.assertTrue(self.store.complete_message(message_id, "NEXUS"))
+        self.assertEqual(self.store.get_inbox("NEXUS", include_claimed=True), [])
+
+    def test_message_cannot_be_claimed_by_wrong_recipient(self):
+        message = self.store.add_message(
+            "FORGE", "SENTINEL", "REVIEW_REQUEST", "Please validate this"
+        )
+        self.assertIsNone(self.store.claim_message(message["message_id"], "ORACLE"))
+        self.assertEqual(len(self.store.get_inbox("SENTINEL")), 1)
+
+    def test_claimed_message_can_be_released_for_retry(self):
+        message = self.store.add_message(
+            "NEXUS", "FORGE", "TASK_ASSIGNMENT", "Implement the parser"
+        )
+        message_id = message["message_id"]
+        self.assertIsNotNone(self.store.claim_message(message_id, "FORGE"))
+        self.assertTrue(self.store.release_message(message_id, "FORGE"))
+        self.assertEqual(len(self.store.get_inbox("FORGE")), 1)
+
+    def test_duplicate_relay_message_id_is_idempotent(self):
+        message_id = "relay-unique-001"
+        first = self.store.add_message(
+            "ATLAS", "NEXUS", "FINDING", "First delivery", message_id=message_id
+        )
+        second = self.store.add_message(
+            "ATLAS", "NEXUS", "FINDING", "Duplicate delivery", message_id=message_id
+        )
+        self.assertTrue(first["inserted"])
+        self.assertFalse(second["inserted"])
+        inbox = self.store.get_inbox("NEXUS")
+        self.assertEqual(len(inbox), 1)
+        self.assertEqual(inbox[0]["content"], "First delivery")
 
 
 if __name__ == "__main__":

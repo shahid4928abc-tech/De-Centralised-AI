@@ -145,21 +145,84 @@ class TaskStore:
 
     def add_message(self, sender: str, recipient: str, message_type: str,
                     content: str, task_id: str | None = None,
-                    project_id: str = "aether") -> dict:
+                    project_id: str = "aether",
+                    message_id: str | None = None) -> dict:
         if not all(value.strip() for value in (sender, recipient, message_type, content)):
             raise ValueError("Message sender, recipient, type, and content are required.")
-        message_id = str(uuid.uuid4())
+        message_id = message_id or str(uuid.uuid4())
         timestamp = now_utc()
         with self._connection() as db:
-            db.execute(
-                """INSERT INTO messages
+            cursor = db.execute(
+                """INSERT OR IGNORE INTO messages
                    (message_id, project_id, sender, recipient, message_type,
-                    task_id, content, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    task_id, content, status, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, 'created', ?)""",
                 (message_id, project_id, sender, recipient, message_type,
                  task_id, content, timestamp),
             )
-        return {"message_id": message_id, "created_at": timestamp}
+        return {
+            "message_id": message_id,
+            "created_at": timestamp,
+            "inserted": cursor.rowcount == 1,
+        }
+
+    def get_inbox(self, agent_id: str, include_claimed: bool = False,
+                  limit: int = 50) -> list[dict]:
+        """Return pending messages addressed to one logical agent."""
+        if not agent_id.strip():
+            raise ValueError("Agent ID cannot be empty.")
+        if not 1 <= limit <= 500:
+            raise ValueError("Inbox limit must be between 1 and 500.")
+        statuses = ("created", "claimed") if include_claimed else ("created",)
+        placeholders = ",".join("?" for _ in statuses)
+        with self._connection() as db:
+            rows = db.execute(
+                f"""SELECT * FROM messages
+                    WHERE UPPER(recipient) = ? AND status IN ({placeholders})
+                    ORDER BY created_at LIMIT ?""",
+                (agent_id.upper(), *statuses, limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def claim_message(self, message_id: str, agent_id: str) -> dict | None:
+        """Atomically claim a pending message for its intended recipient."""
+        if not agent_id.strip():
+            raise ValueError("Agent ID cannot be empty.")
+        with self._connection() as db:
+            cursor = db.execute(
+                """UPDATE messages SET status = 'claimed'
+                   WHERE message_id = ? AND UPPER(recipient) = ?
+                   AND status = 'created'""",
+                (message_id, agent_id.upper()),
+            )
+            if cursor.rowcount != 1:
+                return None
+            row = db.execute(
+                "SELECT * FROM messages WHERE message_id = ?", (message_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def complete_message(self, message_id: str, agent_id: str) -> bool:
+        """Acknowledge a message only by the agent that claimed it."""
+        with self._connection() as db:
+            cursor = db.execute(
+                """UPDATE messages SET status = 'processed'
+                   WHERE message_id = ? AND UPPER(recipient) = ?
+                   AND status = 'claimed'""",
+                (message_id, agent_id.upper()),
+            )
+        return cursor.rowcount == 1
+
+    def release_message(self, message_id: str, agent_id: str) -> bool:
+        """Return a claimed message to the inbox after a failed handling attempt."""
+        with self._connection() as db:
+            cursor = db.execute(
+                """UPDATE messages SET status = 'created'
+                   WHERE message_id = ? AND UPPER(recipient) = ?
+                   AND status = 'claimed'""",
+                (message_id, agent_id.upper()),
+            )
+        return cursor.rowcount == 1
 
     def add_artifact(self, task_id: str, name: str, content: str,
                      media_type: str = "text/plain") -> dict:
@@ -193,3 +256,89 @@ class TaskStore:
                 (task_id,)
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def create_proposal(self, agent_id: str, title: str, description: str,
+                        rationale: str = "", priority: int = 0) -> dict:
+        """Store a bounded work proposal without executing or assigning it."""
+        agent_id = agent_id.strip().upper()
+        title = title.strip()
+        description = description.strip()
+        if not agent_id or not title or not description:
+            raise ValueError("Proposal agent, title, and description are required.")
+        if len(title) > 160 or len(description) > 8000 or len(rationale) > 4000:
+            raise ValueError("Proposal content exceeds the allowed size.")
+        proposal_id = str(uuid.uuid4())
+        timestamp = now_utc()
+        with self._connection() as db:
+            db.execute(
+                """INSERT INTO agent_proposals
+                   (proposal_id, agent_id, title, description, rationale,
+                    priority, status, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?)""",
+                (proposal_id, agent_id, title, description, rationale,
+                 max(-10, min(10, int(priority))), timestamp),
+            )
+        return self.get_proposal(proposal_id)
+
+    def get_proposal(self, proposal_id: str) -> dict | None:
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT * FROM agent_proposals WHERE proposal_id = ?",
+                (proposal_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_proposals(self, status: str | None = None) -> list[dict]:
+        with self._connection() as db:
+            if status:
+                rows = db.execute(
+                    """SELECT * FROM agent_proposals WHERE status = ?
+                       ORDER BY priority DESC, created_at""",
+                    (status.upper(),),
+                ).fetchall()
+            else:
+                rows = db.execute(
+                    """SELECT * FROM agent_proposals
+                       ORDER BY priority DESC, created_at"""
+                ).fetchall()
+        return [dict(row) for row in rows]
+
+    def approve_proposal(self, proposal_id: str) -> dict:
+        """Turn one pending proposal into a task; repeated approval is rejected."""
+        with self._connection() as db:
+            proposal = db.execute(
+                "SELECT * FROM agent_proposals WHERE proposal_id = ?",
+                (proposal_id,),
+            ).fetchone()
+            if proposal is None:
+                raise KeyError(proposal_id)
+            if proposal["status"] != "PENDING":
+                raise ValueError("Only pending proposals can be approved.")
+            task_id = str(uuid.uuid4())
+            timestamp = now_utc()
+            db.execute(
+                """INSERT INTO tasks
+                   (task_id, title, description, status, priority,
+                    created_at, updated_at)
+                   VALUES (?, ?, ?, 'PENDING', ?, ?, ?)""",
+                (task_id, proposal["title"], proposal["description"],
+                 proposal["priority"], timestamp, timestamp),
+            )
+            db.execute(
+                """UPDATE agent_proposals
+                   SET status = 'APPROVED', task_id = ?
+                   WHERE proposal_id = ? AND status = 'PENDING'""",
+                (task_id, proposal_id),
+            )
+        return self.get_task(task_id)
+
+    def reject_proposal(self, proposal_id: str) -> dict:
+        with self._connection() as db:
+            cursor = db.execute(
+                """UPDATE agent_proposals SET status = 'REJECTED'
+                   WHERE proposal_id = ? AND status = 'PENDING'""",
+                (proposal_id,),
+            )
+            if cursor.rowcount != 1:
+                raise ValueError("Proposal is missing or is no longer pending.")
+        return self.get_proposal(proposal_id)
