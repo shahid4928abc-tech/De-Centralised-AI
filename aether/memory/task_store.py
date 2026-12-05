@@ -45,18 +45,23 @@ class TaskStore:
             db.close()
 
     def create_task(
-        self, title: str, description: str = "", priority: int = 0
+        self, title: str, description: str = "", priority: int = 0,
+        parent_task_id: str | None = None,
     ) -> dict:
         if not title.strip():
             raise ValueError("Task title cannot be empty.")
+        if parent_task_id and self.get_task(parent_task_id) is None:
+            raise KeyError(parent_task_id)
         task_id = str(uuid.uuid4())
         timestamp = now_utc()
         with self._connection() as db:
             db.execute(
                 """INSERT INTO tasks
-                   (task_id, title, description, status, priority, created_at, updated_at)
-                   VALUES (?, ?, ?, 'PENDING', ?, ?, ?)""",
-                (task_id, title.strip(), description, int(priority), timestamp, timestamp),
+                   (task_id, parent_task_id, title, description, status, priority,
+                    created_at, updated_at)
+                   VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?)""",
+                (task_id, parent_task_id, title.strip(), description,
+                 int(priority), timestamp, timestamp),
             )
         return self.get_task(task_id)
 
