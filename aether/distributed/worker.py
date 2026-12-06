@@ -33,14 +33,50 @@ class WorkerNode:
         self.allow_execution = bool(allow_execution)
         self.certfile = certfile
         self.keyfile = keyfile
-        self.slots = threading.BoundedSemaphore(max(1, min(int(max_concurrent), 8)))
+        self.max_concurrent = max(1, min(int(max_concurrent), 8))
+        self.max_connections = max(4, self.max_concurrent * 4)
+        self.slots = threading.BoundedSemaphore(self.max_concurrent)
 
     def make_server(self):
         node = self
 
+        class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+            daemon_threads = True
+
+            def __init__(self, address, handler):
+                self.request_slots = threading.BoundedSemaphore(node.max_connections)
+                super().__init__(address, handler)
+
+            def process_request(self, request, client_address):
+                if not self.request_slots.acquire(blocking=False):
+                    response = (
+                        b"HTTP/1.1 503 Service Unavailable\r\n"
+                        b"Connection: close\r\nContent-Length: 0\r\n\r\n"
+                    )
+                    try:
+                        request.sendall(response)
+                    finally:
+                        self.shutdown_request(request)
+                    return
+                try:
+                    super().process_request(request, client_address)
+                except Exception:
+                    self.request_slots.release()
+                    raise
+
+            def process_request_thread(self, request, client_address):
+                try:
+                    super().process_request_thread(request, client_address)
+                finally:
+                    self.request_slots.release()
+
         class Handler(BaseHTTPRequestHandler):
             server_version = "AETHER-Worker"
             sys_version = ""
+
+            def setup(self):
+                super().setup()
+                self.connection.settimeout(10)
 
             def _send(self, status, payload):
                 body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -71,11 +107,18 @@ class WorkerNode:
                 if not 1 <= length <= 32768:
                     self._send(413, {"error": "request_too_large_or_empty"})
                     return
-                raw_body = self.rfile.read(length)
                 supplied = self.headers.get("Authorization", "")
                 expected = "Bearer " + node.token
                 if not hmac.compare_digest(supplied, expected):
                     self._send(401, {"error": "unauthorized"})
+                    return
+                try:
+                    raw_body = self.rfile.read(length)
+                except (TimeoutError, OSError):
+                    self._send(408, {"error": "request_body_timeout"})
+                    return
+                if len(raw_body) != length:
+                    self._send(400, {"error": "incomplete_request_body"})
                     return
                 try:
                     payload = json.loads(raw_body.decode("utf-8"))
@@ -114,18 +157,17 @@ class WorkerNode:
                     result["sentinel_review"] = review
                     result["task"] = store.get_task(task["task_id"])
                     self._send(200, result)
-                except (KeyError, ValueError) as exc:
-                    self._send(400, {"error": str(exc)})
-                except Exception as exc:
-                    self._send(500, {"error": "worker_execution_failed", "detail": str(exc)})
+                except (KeyError, ValueError):
+                    self._send(400, {"error": "invalid_task"})
+                except Exception:
+                    self._send(500, {"error": "worker_execution_failed"})
                 finally:
                     node.slots.release()
 
             def log_message(self, *_):
                 return
 
-        server = ThreadingHTTPServer((self.host, self.port), Handler)
-        server.daemon_threads = True
+        server = BoundedThreadingHTTPServer((self.host, self.port), Handler)
         if self.certfile and self.keyfile:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.minimum_version = ssl.TLSVersion.TLSv1_2
