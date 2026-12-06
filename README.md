@@ -21,6 +21,7 @@ AI agents around shared objectives.
 - Bounded workspace tool runtime for reading, writing, compiling, and testing project files
 - Persistent dynamic specialist profiles with per-agent workspace capabilities
 - Authenticated remote worker nodes with TLS required for non-loopback binds
+- Cross-node agent mailbox relay with idempotent message delivery and recipient-scoped acknowledgements
 - Deterministic model-quality benchmark and optional ChatGPT baseline gate
 - Manual ChatGPT contribution import for tasks that should use ChatGPT instead
 - CLI for provider checks, prompts, task management, workspace execution, and remote dispatch
@@ -102,7 +103,7 @@ Start a local authenticated worker with:
 
     python main.py --serve-worker --worker-host 127.0.0.1 --worker-port 8766
 
-Dispatch to it with --dispatch-remote. Non-loopback workers require TLS, and each node keeps its own database and workspace. See the distributed worker guide.
+Dispatch tasks to it with --dispatch-remote and relay agent messages through the authenticated remote mailbox client. Non-loopback workers require TLS, and each node keeps its own database and workspace. See the distributed worker guide.
 
 ## Model quality
 
