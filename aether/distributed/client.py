@@ -1,7 +1,7 @@
 """Client for authenticated remote AETHER worker nodes."""
 import json
 import uuid
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 import urllib.error
 import urllib.request
 
@@ -63,6 +63,81 @@ class RemoteWorkerClient:
             raise RemoteWorkerError(f"Worker rejected the task ({exc.code}): {detail}") from exc
         except (urllib.error.URLError, ValueError) as exc:
             raise RemoteWorkerError(f"Remote task failed: {exc}") from exc
+
+    def send_message(
+        self, sender: str, recipient: str, message_type: str, content: str,
+        task_id: str | None = None, project_id: str = "aether",
+        message_id: str | None = None,
+    ) -> dict:
+        """Deliver one idempotent mailbox message to a remote AETHER node."""
+        message_id = str(uuid.UUID(message_id)) if message_id else str(uuid.uuid4())
+        payload = json.dumps({
+            "message_id": message_id, "sender": sender, "recipient": recipient,
+            "message_type": message_type, "content": content,
+            "task_id": task_id, "project_id": project_id,
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            self.base_url + "/v1/messages", data=payload,
+            headers={"Content-Type": "application/json",
+                     "Authorization": "Bearer " + self.token},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(4096).decode("utf-8", errors="replace")
+            raise RemoteWorkerError(f"Message relay rejected ({exc.code}): {detail}") from exc
+        except (urllib.error.URLError, ValueError) as exc:
+            raise RemoteWorkerError(f"Message relay failed: {exc}") from exc
+
+    def get_inbox(self, agent_id: str, limit: int = 50) -> list[dict]:
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+            raise ValueError("Inbox limit must be between 1 and 500.")
+        path = "/v1/inbox/" + quote(agent_id, safe="") + "?limit=" + str(limit)
+        request = urllib.request.Request(
+            self.base_url + path,
+            headers={"Authorization": "Bearer " + self.token}, method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return json.loads(response.read().decode("utf-8"))["messages"]
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(4096).decode("utf-8", errors="replace")
+            raise RemoteWorkerError(f"Inbox request rejected ({exc.code}): {detail}") from exc
+        except (urllib.error.URLError, ValueError, KeyError) as exc:
+            raise RemoteWorkerError(f"Inbox request failed: {exc}") from exc
+
+    def _message_action(self, message_id: str, agent_id: str, action: str) -> dict:
+        try:
+            normalized = str(uuid.UUID(message_id))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("Message ID must be a UUID.") from exc
+        if action not in {"claim", "ack", "release"}:
+            raise ValueError("Unsupported mailbox action.")
+        request = urllib.request.Request(
+            self.base_url + f"/v1/messages/{normalized}/{action}",
+            headers={"Authorization": "Bearer " + self.token,
+                     "X-AETHER-Agent": agent_id},
+            data=b"", method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(4096).decode("utf-8", errors="replace")
+            raise RemoteWorkerError(f"Mailbox action rejected ({exc.code}): {detail}") from exc
+        except (urllib.error.URLError, ValueError) as exc:
+            raise RemoteWorkerError(f"Mailbox action failed: {exc}") from exc
+
+    def claim_message(self, message_id: str, agent_id: str) -> dict:
+        return self._message_action(message_id, agent_id, "claim")["message"]
+
+    def acknowledge_message(self, message_id: str, agent_id: str) -> bool:
+        return self._message_action(message_id, agent_id, "ack")["updated"]
+
+    def release_message(self, message_id: str, agent_id: str) -> bool:
+        return self._message_action(message_id, agent_id, "release")["updated"]
 
     def get_task(self, task_id: str) -> dict:
         """Fetch the latest status and result for a remote task."""
