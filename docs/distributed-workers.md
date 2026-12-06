@@ -20,6 +20,12 @@ In another terminal, use the same token in the dispatching process:
 
 The task is persisted on the worker machine. The response includes its worker-side task ID, result, and SENTINEL review. It is not automatically marked COMPLETED.
 
+Every dispatch uses an idempotency request ID. The client generates one when omitted; pass the same value with `--remote-request-id` when retrying a dispatch after a timeout or lost response. Reusing the same ID with a different task payload is rejected. The worker atomically claims a new remote task, so duplicate requests cannot start a second execution.
+
+    python main.py --dispatch-remote https://worker.example:8766 --remote-task-status TASK_UUID
+
+The status endpoint is authenticated and returns the current state, assigned agent, last update, result, or error. A duplicate request received while the original task is pending or running returns HTTP 202 with the existing task ID and state. Poll that task ID to follow progress.
+
 ## Network deployment
 
 - Non-loopback worker binds require a TLS certificate and private key.
