@@ -22,6 +22,7 @@ AI agents around shared objectives.
 - Persistent dynamic specialist profiles with per-agent workspace capabilities
 - Authenticated remote worker nodes with TLS required for non-loopback binds
 - Cross-node agent mailbox relay with idempotent message delivery and recipient-scoped acknowledgements
+- Scoped shared-knowledge records with immutable IDs, provenance, expiry, and authenticated peer replication
 - Deterministic model-quality benchmark and optional ChatGPT baseline gate
 - Manual ChatGPT contribution import for tasks that should use ChatGPT instead
 - CLI for provider checks, prompts, task management, workspace execution, and remote dispatch
@@ -75,7 +76,7 @@ provider-specific cost tracking is implemented.
 - [Autonomous work discovery](docs/autonomous-discovery.md)
 - [Swarm coordinator](docs/swarm-coordinator.md)
 - [Workspace agent runtime](docs/agent-runtime.md)
-- [Distributed worker nodes](docs/distributed-workers.md)
+- [Distributed worker nodes and shared knowledge replication](docs/distributed-workers.md)
 - [Model quality policy](docs/model-quality.md)
 
 ## Workspace agents
