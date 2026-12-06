@@ -60,6 +60,46 @@ Each node retains its own task database, workspace, and artifacts. Message
 content is untrusted input and must not grant execution permissions or bypass
 the receiving node's approval controls.
 
+## Shared knowledge replication
+
+Knowledge records are stored locally in SQLite and can be replicated to a
+peer over the authenticated worker API. Records are immutable by UUID: a retry
+with the same ID and same content is safe, while a different payload using
+that ID is rejected. Each receiving node keeps its own copy and records the
+original source node and agent.
+
+Create a local record and replicate it:
+
+```python
+from aether.memory.task_store import TaskStore
+from aether.distributed.client import RemoteWorkerClient
+
+store = TaskStore("./data/aether.db")
+entry = store.add_knowledge(
+    subject="Provider routing policy",
+    content="Agents use their explicitly configured model provider.",
+    namespace="architecture",
+    source_node="LAPTOP_A",
+    source_agent="NEXUS",
+    confidence=0.95,
+)
+peer = RemoteWorkerClient("https://worker.example:8766", token)
+peer.sync_knowledge([entry])
+```
+
+Read the replicated knowledge with
+`peer.list_knowledge(namespace="architecture", project_id="aether")`.
+Queries are bounded to 500 records and can filter by namespace and creation
+time. Entries can include an ISO-8601 expiry timestamp; expired entries are
+excluded from retrieval. Replication preserves the knowledge UUID and
+provenance, while the receiving node records its own local receipt time.
+
+Knowledge is shared project data, not verified truth. Confidence is advisory,
+source identity is supplied by the authenticated peer, and imported content
+must be treated as untrusted model input. The API does not execute instructions
+inside knowledge records or automatically inject them into model prompts.
+Operators should review content and configure network trust deliberately.
+
 ## Network deployment
 
 - Non-loopback worker binds require a TLS certificate and private key.
