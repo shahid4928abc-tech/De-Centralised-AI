@@ -107,8 +107,7 @@ class WorkerNode:
                     return
                 task_id = self.path.removeprefix("/v1/tasks/")
                 try:
-                    if str(uuid.UUID(task_id)) != task_id.lower():
-                        raise ValueError
+                    task_id = str(uuid.UUID(task_id))
                 except ValueError:
                     self._send(404, {"error": "not_found"})
                     return
