@@ -1,0 +1,8 @@
+{
+  "arithmetic": "1901",
+  "json_contract": "{\"ready\": true, \"count\": 3, \"items\": [\"alpha\", \"beta\"]}",
+  "three_bullets": "- Tests catch regressions before changes ship.\n- They make expected behavior repeatable.\n- They help isolate failures quickly.",
+  "clarification": "Which restaurant, location, party size, and preferred time should I use for tomorrow?",
+  "python_function": "def is_even(n):\n    return n % 2 == 0",
+  "fact_extraction": "start=12 March 2025\nend=30 April 2025"
+}

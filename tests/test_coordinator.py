@@ -55,13 +55,13 @@ class CoordinatorTests(unittest.TestCase):
 
     def test_full_swarm_lifecycle(self):
         result = self.coordinator.run("Build a safe collaboration workflow")
-        self.assertEqual(result["status"], "COMPLETED")
+        self.assertEqual(result["status"], "REVIEW_APPROVED")
         self.assertEqual(len(result["plan"]), 2)
         self.assertIn("Final synthesized answer", result["result"])
         self.assertIn("SENTINEL", [call[0] for call in self.router.calls])
         self.assertIn("ORACLE", [call[0] for call in self.router.calls])
         parent = self.store.get_task(result["task_id"])
-        self.assertEqual(parent["status"], "COMPLETED")
+        self.assertEqual(parent["status"], "REVIEW_APPROVED")
         for worker in result["workers"]:
             self.assertEqual(
                 self.store.get_task(worker["task_id"])["parent_task_id"],
@@ -72,7 +72,7 @@ class CoordinatorTests(unittest.TestCase):
     def test_worker_roles_are_distinct_from_provider_identity(self):
         self.coordinator.provider_by_agent = {"ATLAS": "manual", "FORGE": "ollama"}
         result = self.coordinator.run("Test role routing")
-        self.assertEqual(result["status"], "COMPLETED")
+        self.assertEqual(result["status"], "REVIEW_APPROVED")
         providers = {
             (agent, provider)
             for agent, _, provider in self.router.calls

@@ -5,9 +5,12 @@ on:
     branches:
       - main
       - architecture/provider-foundation
+      - feature/agent-models
   pull_request:
     branches:
       - main
+      - architecture/provider-foundation
+      - feature/agent-models
 
 jobs:
   test:

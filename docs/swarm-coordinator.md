@@ -29,7 +29,10 @@ silently send prompts or private data to another provider.
 
 - Plans are limited to five worker tasks.
 - Concurrency is bounded by `AETHER_MAX_CONCURRENT_TASKS`.
-- Retries are bounded by `AETHER_MAX_RETRIES`.
+- Retries are bounded by `AETHER_MAX_RETRIES`, use exponential backoff, and
+  happen only for failures marked safe to retry. Cloud timeouts are not
+  retried, because the request may already have been billed.
+- Only a review whose first line is `VERDICT: PASS` yields `REVIEW_APPROVED`.
 - The coordinator only asks models for text; it does not execute generated
   shell commands, code, browser actions, or external transactions.
 - API credentials remain in local environment variables.
@@ -53,5 +56,14 @@ Choose one provider for every agent:
 python main.py --run-objective "Draft an implementation plan" --provider ollama
 ```
 
-Per-agent provider selection is available through the Python API using
-`provider_by_agent`.
+Choose a model per agent with a routes file:
+
+```bash
+python main.py --run-objective "Draft a plan" --routes agents.example.json
+```
+
+Agents not listed use `--provider`. Each provider needs an OpenAI-style
+`/chat/completions` API. Remote ones need `"free": true` or the paid API gate;
+`free` is your own statement and is not checked. Prompts, including other
+agents' output, are sent to every remote provider you route to. Put key
+**variable names** in the file, never keys.

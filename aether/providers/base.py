@@ -24,6 +24,8 @@ class ModelResponse:
     status: str = "success"
     usage: dict[str, Any] = field(default_factory=dict)
     error: str | None = None
+    # True only when sending the same request again is safe and useful.
+    retryable: bool = False
 
 
 @dataclass
