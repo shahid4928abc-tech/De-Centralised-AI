@@ -88,12 +88,16 @@ peer.sync_knowledge([entry])
 
 # Pull peer records into this node's local SQLite store.
 peer.pull_knowledge(store, namespace="architecture", project_id="aether")
+
+# One bounded push-and-pull round in a single call.
+peer.sync_store(store, namespace="architecture", project_id="aether")
 ```
 
 Knowledge can move in either direction: `sync_knowledge` publishes a bounded
 list of local records, while `pull_knowledge` imports peer records into a
-local TaskStore. Both preserve UUIDs and provenance, so repeating either
-operation is safe and does not create duplicate records. Read remote records
+local TaskStore. `sync_store` performs one bounded push-and-pull round.
+These operations preserve UUIDs and provenance, so repeating them is safe
+and does not create duplicate records. Read remote records
 without importing them with
 `peer.list_knowledge(namespace="architecture", project_id="aether")`.
 Queries are bounded to 500 records and can filter by namespace and creation
