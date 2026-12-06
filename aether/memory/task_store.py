@@ -314,7 +314,9 @@ class TaskStore:
                     content_hash, source_node, source_agent, confidence,
                     created_at, expires_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (knowledge_id, *fields, timestamp),
+                (knowledge_id, project_id, namespace, subject, content,
+                 content_hash, source_node, source_agent, float(confidence),
+                 timestamp, expires_at),
             )
             row = db.execute(
                 "SELECT * FROM knowledge_entries WHERE knowledge_id = ?",
