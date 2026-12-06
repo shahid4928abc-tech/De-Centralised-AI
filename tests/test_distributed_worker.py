@@ -144,6 +144,54 @@ class DistributedWorkerTests(unittest.TestCase):
         self.assertIn(b"400 Bad Request", response)
         self.assertEqual(self.store.list_tasks(), [])
 
+    def test_knowledge_can_be_replicated_between_independent_stores(self):
+        source = TaskStore(str(Path(self.temp.name) / "source.db"))
+        entry = source.add_knowledge(
+            subject="Provider-independent routing",
+            content="Each agent selects its configured provider explicitly.",
+            namespace="architecture",
+            project_id="aether",
+            source_node="LAPTOP_A",
+            source_agent="NEXUS",
+            confidence=0.95,
+        )
+        peer = RemoteWorkerClient(self.url, TOKEN)
+        result = peer.sync_knowledge([entry])
+        self.assertEqual(result["published"], 1)
+        remote = peer.list_knowledge(namespace="architecture")
+        self.assertEqual(len(remote), 1)
+        self.assertEqual(remote[0]["knowledge_id"], entry["knowledge_id"])
+        self.assertEqual(remote[0]["content"], entry["content"])
+        self.assertEqual(remote[0]["source_node"], "LAPTOP_A")
+        peer.sync_knowledge([entry])
+        self.assertEqual(len(peer.list_knowledge(namespace="architecture")), 1)
+
+    def test_knowledge_id_conflict_is_rejected(self):
+        source = TaskStore(str(Path(self.temp.name) / "source-conflict.db"))
+        entry = source.add_knowledge(
+            subject="Stable fact", content="Original content",
+            knowledge_id="e8d7b98a-41f4-48d1-b1d8-c86fd18f1c1d",
+        )
+        peer = RemoteWorkerClient(self.url, TOKEN)
+        peer.publish_knowledge(entry)
+        changed = dict(entry)
+        changed["content"] = "Conflicting content"
+        with self.assertRaisesRegex(RemoteWorkerError, "400"):
+            peer.publish_knowledge(changed)
+
+    def test_knowledge_query_is_authenticated_and_namespace_scoped(self):
+        self.store.add_knowledge(
+            "Local fact", "Only available to authenticated callers.",
+            namespace="private",
+        )
+        peer = RemoteWorkerClient(self.url, TOKEN)
+        self.assertEqual(len(peer.list_knowledge(namespace="private")), 1)
+        stranger = RemoteWorkerClient(
+            self.url, "wrong-token-that-is-at-least-32-characters"
+        )
+        with self.assertRaises(RemoteWorkerError):
+            stranger.list_knowledge()
+
     def test_remote_mailbox_message_can_be_claimed_and_acknowledged(self):
         client = RemoteWorkerClient(self.url, TOKEN)
         sent = client.send_message(
