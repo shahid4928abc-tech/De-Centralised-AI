@@ -33,6 +33,23 @@ CREATE TABLE IF NOT EXISTS messages (
     FOREIGN KEY(task_id) REFERENCES tasks(task_id)
 );
 
+CREATE TABLE IF NOT EXISTS knowledge_entries (
+    knowledge_id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    namespace TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    content TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    source_node TEXT NOT NULL,
+    source_agent TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.5,
+    created_at TEXT NOT NULL,
+    expires_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_scope
+    ON knowledge_entries(project_id, namespace, created_at);
+
 CREATE TABLE IF NOT EXISTS artifacts (
     artifact_id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL,
