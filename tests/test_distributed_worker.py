@@ -1,9 +1,8 @@
 import json
+import socket
 import tempfile
 import threading
 import unittest
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 from aether.core.config import Settings
@@ -75,6 +74,34 @@ class DistributedWorkerTests(unittest.TestCase):
         client = RemoteWorkerClient(self.url, "wrong-token-that-is-at-least-32-characters")
         with self.assertRaises(RemoteWorkerError):
             client.submit_task("FORGE", "Remote task", "Do work.")
+
+    def test_unauthenticated_request_is_rejected_before_body_is_read(self):
+        with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=2) as conn:
+            conn.settimeout(2)
+            conn.sendall(
+                b"POST /v1/tasks HTTP/1.1\r\n"
+                b"Host: localhost\r\n"
+                b"Content-Length: 100\r\n"
+                b"Authorization: Bearer invalid-token\r\n"
+                b"Connection: close\r\n\r\n"
+            )
+            response = conn.recv(1024)
+        self.assertIn(b"401 Unauthorized", response)
+        self.assertEqual(self.store.list_tasks(), [])
+
+    def test_request_body_must_be_complete(self):
+        with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=2) as conn:
+            conn.settimeout(2)
+            conn.sendall(
+                b"POST /v1/tasks HTTP/1.1\r\n"
+                b"Host: localhost\r\n"
+                b"Content-Length: 100\r\n"
+                + ("Authorization: Bearer " + TOKEN + "\r\n").encode("ascii")
+                + b"Connection: close\r\n\r\n{}"
+            )
+            response = conn.recv(1024)
+        self.assertIn(b"400 Bad Request", response)
+        self.assertEqual(self.store.list_tasks(), [])
 
     def test_network_bind_requires_tls(self):
         with self.assertRaisesRegex(ValueError, "require TLS"):
