@@ -45,6 +45,20 @@ class TaskStoreTests(unittest.TestCase):
         self.assertEqual(len(self.store.list_knowledge(namespace="architecture")), 1)
         self.assertEqual(self.store.list_knowledge(namespace="other"), [])
 
+    def test_expired_knowledge_is_not_returned(self):
+        self.store.add_knowledge(
+            "Expired note", "This should not appear in retrieval.",
+            expires_at="2000-01-01T00:00:00Z",
+        )
+        self.assertEqual(self.store.list_knowledge(), [])
+
+    def test_invalid_knowledge_expiry_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "ISO timestamp"):
+            self.store.add_knowledge(
+                "Bad expiry", "Invalid expiry must not be persisted.",
+                expires_at="not-a-timestamp",
+            )
+
     def test_knowledge_idempotency_and_conflict_detection(self):
         knowledge_id = "e8d7b98a-41f4-48d1-b1d8-c86fd18f1c1d"
         first = self.store.add_knowledge(
