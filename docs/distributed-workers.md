@@ -24,6 +24,10 @@ The task is persisted on the worker machine. The response includes its worker-si
 
 - Non-loopback worker binds require a TLS certificate and private key.
 - Remote clients reject plain HTTP for non-loopback addresses.
+- Task requests are limited to 32 KiB; title, description, and agent identifiers have separate length limits.
+- Bearer authentication is checked before the request body is read.
+- Each connection has a 10-second socket timeout, and the server caps concurrent HTTP connections based on the configured worker concurrency.
+- The public \`/health\` endpoint intentionally does not require authentication and reveals only service health.
 - Use a VPN or private network in addition to TLS and a strong random token.
 - Do not expose the worker port directly to the public internet.
 - Register dynamic specialist profiles on the worker machine before dispatching work to them.
@@ -31,6 +35,6 @@ The task is persisted on the worker machine. The response includes its worker-si
 
 Example TLS server:
 
-    python main.py --serve-worker --worker-host 0.0.0.0 --worker-port 8766 --worker-cert .\certs\worker.crt --worker-key .\certs\worker.key
+    python main.py --serve-worker --worker-host 0.0.0.0 --worker-port 8766 --worker-cert .\\certs\\worker.crt --worker-key .\\certs\\worker.key
 
 The private key must remain secret. The remote URL must use **https://**.
