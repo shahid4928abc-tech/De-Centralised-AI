@@ -88,6 +88,8 @@ def main() -> None:
     parser.add_argument("--remote-title", default="", help="Remote task title")
     parser.add_argument("--remote-description", default="", help="Remote task description")
     parser.add_argument("--remote-priority", type=int, default=0, help="Remote task priority")
+    parser.add_argument("--remote-request-id", help="Stable idempotency key to reuse when retrying a remote dispatch")
+    parser.add_argument("--remote-task-status", metavar="TASK_ID", help="Fetch status for a task on --dispatch-remote worker")
     parser.add_argument("--benchmark", action="store_true", help="Run the deterministic model-quality benchmark")
     parser.add_argument("--benchmark-provider", default="ollama", help="Provider to benchmark")
     parser.add_argument("--benchmark-model", help="Specific model override for the provider")
@@ -247,10 +249,15 @@ def main() -> None:
             parser.error("--dispatch-remote requires --remote-title and --remote-description")
         try:
             client = RemoteWorkerClient(args.dispatch_remote, token)
-            print(json.dumps(client.submit_task(
-                args.remote_agent, args.remote_title,
-                args.remote_description, args.remote_priority,
-            ), indent=2, ensure_ascii=False))
+            if args.remote_task_status:
+                result = client.get_task(args.remote_task_status)
+            else:
+                result = client.submit_task(
+                    args.remote_agent, args.remote_title,
+                    args.remote_description, args.remote_priority,
+                    args.remote_request_id,
+                )
+            print(json.dumps(result, indent=2, ensure_ascii=False))
         except Exception as exc:
             raise SystemExit(f"Remote dispatch failed: {exc}") from exc
         return
