@@ -143,6 +143,52 @@ class DistributedWorkerTests(unittest.TestCase):
         self.assertIn(b"400 Bad Request", response)
         self.assertEqual(self.store.list_tasks(), [])
 
+    def test_remote_mailbox_message_can_be_claimed_and_acknowledged(self):
+        client = RemoteWorkerClient(self.url, TOKEN)
+        sent = client.send_message(
+            "NODE_A/NEXUS", "FORGE", "TASK",
+            "Review the proposed distributed knowledge protocol.",
+        )
+        self.assertTrue(sent["inserted"])
+        inbox = client.get_inbox("FORGE")
+        self.assertEqual(len(inbox), 1)
+        self.assertEqual(inbox[0]["message_id"], sent["message_id"])
+        claimed = client.claim_message(sent["message_id"], "FORGE")
+        self.assertEqual(claimed["status"], "claimed")
+        self.assertTrue(client.acknowledge_message(sent["message_id"], "FORGE"))
+        self.assertEqual(client.get_inbox("FORGE"), [])
+
+    def test_remote_mailbox_relay_is_idempotent_and_rejects_conflicts(self):
+        client = RemoteWorkerClient(self.url, TOKEN)
+        message_id = "9d96f4f7-9d72-4db0-b46a-8a6f4b80f8a1"
+        first = client.send_message(
+            "NODE_A", "ATLAS", "FINDING", "Finding one.", message_id=message_id
+        )
+        retry = client.send_message(
+            "NODE_A", "ATLAS", "FINDING", "Finding one.", message_id=message_id
+        )
+        self.assertTrue(first["inserted"])
+        self.assertFalse(retry["inserted"])
+        with self.assertRaisesRegex(RemoteWorkerError, "409"):
+            client.send_message(
+                "NODE_A", "ATLAS", "FINDING", "Different payload.",
+                message_id=message_id,
+            )
+        self.assertEqual(len(client.get_inbox("ATLAS")), 1)
+
+    def test_remote_mailbox_requires_authentication(self):
+        client = RemoteWorkerClient(
+            self.url, "wrong-token-that-is-at-least-32-characters"
+        )
+        with self.assertRaises(RemoteWorkerError):
+            client.get_inbox("FORGE")
+
+    def test_remote_mailbox_claim_is_recipient_scoped(self):
+        client = RemoteWorkerClient(self.url, TOKEN)
+        sent = client.send_message("NODE_A", "FORGE", "QUESTION", "Need a review.")
+        with self.assertRaisesRegex(RemoteWorkerError, "409"):
+            client.claim_message(sent["message_id"], "ATLAS")
+
     def test_network_bind_requires_tls(self):
         with self.assertRaisesRegex(ValueError, "require TLS"):
             WorkerNode(self.coordinator, TOKEN, "0.0.0.0", 8766)
