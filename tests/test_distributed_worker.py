@@ -75,6 +75,43 @@ class DistributedWorkerTests(unittest.TestCase):
         with self.assertRaises(RemoteWorkerError):
             client.submit_task("FORGE", "Remote task", "Do work.")
 
+    def test_remote_dispatch_is_idempotent_and_status_can_be_polled(self):
+        client = RemoteWorkerClient(self.url, TOKEN)
+        request_id = "retry-safe-dispatch-001"
+        first = client.submit_task(
+            "FORGE", "Remote task", "Create a simple result.", 2, request_id
+        )
+        second = client.submit_task(
+            "FORGE", "Remote task", "Create a simple result.", 2, request_id
+        )
+        self.assertEqual(first["task_id"], second["task_id"])
+        self.assertFalse(first["duplicate"])
+        self.assertTrue(second["duplicate"])
+        self.assertEqual(len(self.store.list_tasks()), 1)
+        status = client.get_task(first["task_id"])
+        self.assertEqual(status["task_id"], first["task_id"])
+        self.assertEqual(status["status"], "REVIEW_APPROVED")
+        self.assertTrue(status["result"])
+
+    def test_reusing_request_id_with_different_payload_is_rejected(self):
+        client = RemoteWorkerClient(self.url, TOKEN)
+        request_id = "conflicting-dispatch-001"
+        client.submit_task("FORGE", "First task", "Do first.", request_id=request_id)
+        with self.assertRaisesRegex(RemoteWorkerError, "400"):
+            client.submit_task("FORGE", "Different task", "Do something else.", request_id=request_id)
+
+    def test_remote_task_status_requires_authentication(self):
+        task = self.store.create_task(
+            "Remote status task", remote_request_key="status-auth-001",
+            remote_request_hash="a" * 64,
+        )
+        request = __import__("urllib.request", fromlist=["Request"]).Request(
+            self.url + "/v1/tasks/" + task["task_id"], method="GET"
+        )
+        with self.assertRaises(__import__("urllib.error", fromlist=["HTTPError"]).HTTPError) as caught:
+            __import__("urllib.request", fromlist=["urlopen"]).urlopen(request, timeout=2)
+        self.assertEqual(caught.exception.code, 401)
+
     def test_unauthenticated_request_is_rejected_before_body_is_read(self):
         with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=2) as conn:
             conn.settimeout(2)
