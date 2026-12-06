@@ -101,6 +101,44 @@ class TaskStoreTests(unittest.TestCase):
         self.assertTrue(self.store.release_message(message_id, "FORGE"))
         self.assertEqual(len(self.store.get_inbox("FORGE")), 1)
 
+    def test_remote_task_request_key_is_idempotent(self):
+        first = self.store.create_task(
+            "Remote work", "Do the work.", 1,
+            remote_request_key="dispatch-key-001",
+            remote_request_hash="b" * 64,
+        )
+        second = self.store.create_task(
+            "Remote work", "Do the work.", 1,
+            remote_request_key="dispatch-key-001",
+            remote_request_hash="b" * 64,
+        )
+        self.assertEqual(first["task_id"], second["task_id"])
+        self.assertEqual(len(self.store.list_tasks()), 1)
+
+    def test_remote_task_request_key_rejects_payload_conflicts(self):
+        self.store.create_task(
+            "Remote work", "Do the work.", 1,
+            remote_request_key="dispatch-key-002",
+            remote_request_hash="b" * 64,
+        )
+        with self.assertRaisesRegex(ValueError, "different task payload"):
+            self.store.create_task(
+                "Other work", "Different payload.", 1,
+                remote_request_key="dispatch-key-002",
+                remote_request_hash="c" * 64,
+            )
+
+    def test_remote_task_claim_is_atomic_and_single_use(self):
+        task = self.store.create_task(
+            "Remote work", "Do the work.", 1,
+            remote_request_key="dispatch-key-003",
+            remote_request_hash="d" * 64,
+        )
+        claimed = self.store.claim_remote_task(task["task_id"], "FORGE")
+        self.assertEqual(claimed["status"], "ASSIGNED")
+        self.assertEqual(claimed["assigned_agent"], "FORGE")
+        self.assertIsNone(self.store.claim_remote_task(task["task_id"], "FORGE"))
+
     def test_duplicate_relay_message_id_is_idempotent(self):
         message_id = "relay-unique-001"
         first = self.store.add_message(
