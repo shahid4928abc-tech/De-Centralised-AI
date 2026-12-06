@@ -210,6 +210,14 @@ class TaskStore:
             "inserted": cursor.rowcount == 1,
         }
 
+    def get_message(self, message_id: str) -> dict | None:
+        """Fetch one persisted mailbox message by its stable identifier."""
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT * FROM messages WHERE message_id = ?", (message_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
     def get_inbox(self, agent_id: str, include_claimed: bool = False,
                   limit: int = 50) -> list[dict]:
         """Return pending messages addressed to one logical agent."""
