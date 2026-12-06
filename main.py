@@ -245,8 +245,10 @@ def main() -> None:
         return
     if args.dispatch_remote:
         token = os.getenv("AETHER_WORKER_TOKEN", "")
-        if not args.remote_title.strip() or not args.remote_description.strip():
-            parser.error("--dispatch-remote requires --remote-title and --remote-description")
+        if not args.remote_task_status and (
+            not args.remote_title.strip() or not args.remote_description.strip()
+        ):
+            parser.error("--dispatch-remote requires --remote-title and --remote-description unless --remote-task-status is used")
         try:
             client = RemoteWorkerClient(args.dispatch_remote, token)
             if args.remote_task_status:
