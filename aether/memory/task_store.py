@@ -295,6 +295,13 @@ class TaskStore:
             raise ValueError("Knowledge source agent exceeds its size limit.")
         if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
             raise ValueError("Knowledge confidence must be between 0 and 1.")
+        if expires_at is not None:
+            if not isinstance(expires_at, str):
+                raise ValueError("Knowledge expiry must be an ISO timestamp.")
+            try:
+                datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError("Knowledge expiry must be an ISO timestamp.") from exc
         knowledge_id = str(uuid.UUID(knowledge_id)) if knowledge_id else str(uuid.uuid4())
         content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
         timestamp = now_utc()
