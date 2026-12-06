@@ -13,7 +13,9 @@ from aether.core.coordinator import (
 )
 from aether.memory.task_store import TaskStore
 from aether.providers.base import ModelRequest, ModelResponse
-from aether.providers.http_json import ProviderHTTPError, post_json
+from aether.providers.http_json import (
+    MAX_ERROR_BYTES, MAX_RESPONSE_BYTES, ProviderHTTPError, post_json,
+)
 from aether.providers.ollama import OllamaProvider
 from test_coordinator import FakeRouter
 
@@ -91,6 +93,32 @@ class ProviderErrorTests(unittest.TestCase):
         self.assertTrue(self._post_error(status(429)))
         self.assertFalse(self._post_error(status(401)))
         self.assertFalse(self._post_error(TimeoutError()))
+
+    def test_oversized_provider_responses_are_rejected(self):
+        class Response(io.BytesIO):
+            headers = {"Content-Length": str(MAX_RESPONSE_BYTES + 1)}
+
+        with patch("urllib.request.urlopen", return_value=Response(b"{}")):
+            with self.assertRaisesRegex(ProviderHTTPError, "size limit"):
+                post_json("https://example.invalid", {}, {}, 1)
+
+    def test_streamed_provider_responses_are_also_bounded(self):
+        class Response(io.BytesIO):
+            headers = {}
+
+        body = b"x" * (MAX_RESPONSE_BYTES + 1)
+        with patch("urllib.request.urlopen", return_value=Response(body)):
+            with self.assertRaisesRegex(ProviderHTTPError, "size limit"):
+                post_json("https://example.invalid", {}, {}, 1)
+
+    def test_http_error_body_is_bounded(self):
+        error = urllib.error.HTTPError(
+            "u", 500, "m", {}, io.BytesIO(b"x" * (MAX_ERROR_BYTES * 10))
+        )
+        with patch("urllib.request.urlopen", side_effect=error):
+            with self.assertRaises(ProviderHTTPError) as caught:
+                post_json("https://example.invalid", {}, {}, 1)
+        self.assertLessEqual(len(str(caught.exception)), MAX_ERROR_BYTES + 20)
 
     def test_ollama_connection_reset_is_retryable(self):
         with patch("urllib.request.urlopen", side_effect=ConnectionResetError()):
