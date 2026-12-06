@@ -48,23 +48,51 @@ class TaskStore:
     def create_task(
         self, title: str, description: str = "", priority: int = 0,
         parent_task_id: str | None = None,
+        remote_request_key: str | None = None,
+        remote_request_hash: str | None = None,
     ) -> dict:
-        if not title.strip():
+        if not isinstance(title, str) or not title.strip():
             raise ValueError("Task title cannot be empty.")
+        if remote_request_key is not None:
+            if not remote_request_key.strip() or not remote_request_hash:
+                raise ValueError("Remote request key and hash are required together.")
+            existing = self.get_task_by_remote_request(remote_request_key)
+            if existing:
+                if existing["remote_request_hash"] != remote_request_hash:
+                    raise ValueError("Idempotency key was already used with a different task payload.")
+                return existing
         if parent_task_id and self.get_task(parent_task_id) is None:
             raise KeyError(parent_task_id)
         task_id = str(uuid.uuid4())
         timestamp = now_utc()
-        with self._connection() as db:
-            db.execute(
-                """INSERT INTO tasks
-                   (task_id, parent_task_id, title, description, status, priority,
-                    created_at, updated_at)
-                   VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?)""",
-                (task_id, parent_task_id, title.strip(), description,
-                 int(priority), timestamp, timestamp),
-            )
+        try:
+            with self._connection() as db:
+                db.execute(
+                    """INSERT INTO tasks
+                       (task_id, parent_task_id, title, description, status, priority,
+                        created_at, updated_at, remote_request_key, remote_request_hash)
+                       VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?)""",
+                    (task_id, parent_task_id, title.strip(), description,
+                     int(priority), timestamp, timestamp, remote_request_key,
+                     remote_request_hash),
+                )
+        except sqlite3.IntegrityError:
+            if remote_request_key is None:
+                raise
+            existing = self.get_task_by_remote_request(remote_request_key)
+            if existing and existing["remote_request_hash"] == remote_request_hash:
+                return existing
+            if existing:
+                raise ValueError("Idempotency key was already used with a different task payload.")
+            raise
         return self.get_task(task_id)
+
+    def get_task_by_remote_request(self, request_key: str) -> dict | None:
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT * FROM tasks WHERE remote_request_key = ?", (request_key,)
+            ).fetchone()
+        return dict(row) if row else None
 
     def get_task(self, task_id: str) -> dict | None:
         with self._connection() as db:
