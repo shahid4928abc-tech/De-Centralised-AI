@@ -126,6 +126,22 @@ class RemoteWorkerClient:
             published += 1
         return {"published": published}
 
+    def sync_store(
+        self, store, namespace: str | None = None,
+        project_id: str = "aether", limit: int = 100,
+    ) -> dict:
+        """Exchange one bounded knowledge page in both directions with a peer."""
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+            raise ValueError("Bidirectional sync limit must be between 1 and 100.")
+        local_entries = store.list_knowledge(
+            namespace=namespace, project_id=project_id, limit=limit
+        )
+        pushed = self.sync_knowledge(local_entries)["published"]
+        pulled = self.pull_knowledge(
+            store, namespace=namespace, project_id=project_id, limit=limit
+        )["pulled"]
+        return {"pushed": pushed, "pulled": pulled}
+
     def pull_knowledge(
         self, store, namespace: str | None = None,
         project_id: str = "aether", since: str | None = None,
