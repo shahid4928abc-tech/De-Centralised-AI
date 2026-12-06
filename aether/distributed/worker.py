@@ -102,6 +102,29 @@ class WorkerNode:
                     self._send(200, {"status": "ok", "service": "aether-worker"})
                     return
                 parsed = urlsplit(self.path)
+                if parsed.path == "/v1/knowledge":
+                    if not self._authorized():
+                        self._send(401, {"error": "unauthorized"})
+                        return
+                    try:
+                        params = parse_qs(parsed.query)
+                        namespace = params.get("namespace", [None])[0]
+                        project_id = params.get("project_id", ["aether"])[0]
+                        since = params.get("since", [None])[0]
+                        limit = int(params.get("limit", ["100"])[0])
+                        if namespace is not None and (not namespace.strip() or len(namespace) > 80):
+                            raise ValueError
+                        if not isinstance(project_id, str) or not project_id.strip() or len(project_id) > 100:
+                            raise ValueError
+                        entries = node.coordinator.store.list_knowledge(
+                            namespace=namespace, project_id=project_id,
+                            since=since, limit=limit,
+                        )
+                    except (ValueError, TypeError):
+                        self._send(400, {"error": "invalid_knowledge_query"})
+                        return
+                    self._send(200, {"entries": entries})
+                    return
                 if parsed.path.startswith("/v1/inbox/"):
                     if not self._authorized():
                         self._send(401, {"error": "unauthorized"})
@@ -178,6 +201,54 @@ class WorkerNode:
                         self._send(404, {"error": "not_found"})
                         return
                     self._send(200 if changed else 409, {"updated": bool(changed)})
+                    return
+                if self.path == "/v1/knowledge":
+                    try:
+                        length = int(self.headers.get("Content-Length", "0"))
+                    except ValueError:
+                        self._send(400, {"error": "invalid_content_length"})
+                        return
+                    if not 1 <= length <= 32768:
+                        self._send(413, {"error": "request_too_large_or_empty"})
+                        return
+                    if not self._authorized():
+                        self._send(401, {"error": "unauthorized"})
+                        return
+                    try:
+                        raw_body = self.rfile.read(length)
+                    except (TimeoutError, OSError):
+                        self._send(408, {"error": "request_body_timeout"})
+                        return
+                    if len(raw_body) != length:
+                        self._send(400, {"error": "incomplete_request_body"})
+                        return
+                    try:
+                        payload = json.loads(raw_body.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        self._send(400, {"error": "invalid_json"})
+                        return
+                    allowed = {"knowledge_id", "subject", "content", "namespace",
+                               "project_id", "source_node", "source_agent",
+                               "confidence", "expires_at"}
+                    if not isinstance(payload, dict) or set(payload) - allowed:
+                        self._send(400, {"error": "invalid_knowledge_schema"})
+                        return
+                    try:
+                        entry = node.coordinator.store.add_knowledge(
+                            subject=payload.get("subject"),
+                            content=payload.get("content"),
+                            namespace=payload.get("namespace", "shared"),
+                            project_id=payload.get("project_id", "aether"),
+                            source_node=payload.get("source_node", "remote"),
+                            source_agent=payload.get("source_agent", "NEXUS"),
+                            confidence=payload.get("confidence", 0.5),
+                            expires_at=payload.get("expires_at"),
+                            knowledge_id=payload.get("knowledge_id"),
+                        )
+                    except (ValueError, TypeError, AttributeError):
+                        self._send(400, {"error": "invalid_knowledge_record_or_id_conflict"})
+                        return
+                    self._send(201, {"entry": entry})
                     return
                 if self.path == "/v1/messages":
                     try:
