@@ -64,6 +64,67 @@ class RemoteWorkerClient:
         except (urllib.error.URLError, ValueError) as exc:
             raise RemoteWorkerError(f"Remote task failed: {exc}") from exc
 
+    def publish_knowledge(self, entry: dict) -> dict:
+        """Publish one immutable knowledge record to a peer worker."""
+        if not isinstance(entry, dict):
+            raise ValueError("Knowledge entry must be a dictionary.")
+        allowed = {
+            "knowledge_id", "subject", "content", "namespace", "project_id",
+            "source_node", "source_agent", "confidence", "expires_at",
+        }
+        if set(entry) - allowed:
+            raise ValueError("Knowledge entry contains unsupported fields.")
+        payload = json.dumps(entry).encode("utf-8")
+        request = urllib.request.Request(
+            self.base_url + "/v1/knowledge", data=payload,
+            headers={"Content-Type": "application/json",
+                     "Authorization": "Bearer " + self.token},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return json.loads(response.read().decode("utf-8"))["entry"]
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(4096).decode("utf-8", errors="replace")
+            raise RemoteWorkerError(f"Knowledge publish rejected ({exc.code}): {detail}") from exc
+        except (urllib.error.URLError, ValueError, KeyError) as exc:
+            raise RemoteWorkerError(f"Knowledge publish failed: {exc}") from exc
+
+    def list_knowledge(
+        self, namespace: str | None = None, project_id: str = "aether",
+        since: str | None = None, limit: int = 100,
+    ) -> list[dict]:
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+            raise ValueError("Knowledge limit must be between 1 and 500.")
+        from urllib.parse import urlencode
+        params = {"project_id": project_id, "limit": str(limit)}
+        if namespace:
+            params["namespace"] = namespace
+        if since:
+            params["since"] = since
+        request = urllib.request.Request(
+            self.base_url + "/v1/knowledge?" + urlencode(params),
+            headers={"Authorization": "Bearer " + self.token}, method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return json.loads(response.read().decode("utf-8"))["entries"]
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(4096).decode("utf-8", errors="replace")
+            raise RemoteWorkerError(f"Knowledge query rejected ({exc.code}): {detail}") from exc
+        except (urllib.error.URLError, ValueError, KeyError) as exc:
+            raise RemoteWorkerError(f"Knowledge query failed: {exc}") from exc
+
+    def sync_knowledge(self, entries: list[dict]) -> dict:
+        """Idempotently replicate a bounded batch of local knowledge to this peer."""
+        if not isinstance(entries, list) or len(entries) > 100:
+            raise ValueError("Knowledge sync accepts a list of at most 100 entries.")
+        published = 0
+        for entry in entries:
+            self.publish_knowledge(entry)
+            published += 1
+        return {"published": published}
+
     def send_message(
         self, sender: str, recipient: str, message_type: str, content: str,
         task_id: str | None = None, project_id: str = "aether",
