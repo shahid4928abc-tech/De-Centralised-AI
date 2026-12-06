@@ -35,6 +35,6 @@ The task is persisted on the worker machine. The response includes its worker-si
 
 Example TLS server:
 
-    python main.py --serve-worker --worker-host 0.0.0.0 --worker-port 8766 --worker-cert .\\certs\\worker.crt --worker-key .\\certs\\worker.key
+    python main.py --serve-worker --worker-host 0.0.0.0 --worker-port 8766 --worker-cert .\certs\worker.crt --worker-key .\certs\worker.key
 
 The private key must remain secret. The remote URL must use **https://**.
