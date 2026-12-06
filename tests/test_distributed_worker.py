@@ -5,6 +5,7 @@ import threading
 import urllib.error
 import urllib.request
 import unittest
+import uuid
 from pathlib import Path
 
 from aether.core.config import Settings
@@ -175,6 +176,14 @@ class DistributedWorkerTests(unittest.TestCase):
                 message_id=message_id,
             )
         self.assertEqual(len(client.get_inbox("ATLAS")), 1)
+
+    def test_remote_mailbox_rejects_unknown_task_reference(self):
+        client = RemoteWorkerClient(self.url, TOKEN)
+        with self.assertRaisesRegex(RemoteWorkerError, "400"):
+            client.send_message(
+                "NODE_A", "FORGE", "TASK", "Inspect this task.",
+                task_id=str(uuid.uuid4()),
+            )
 
     def test_remote_mailbox_requires_authentication(self):
         client = RemoteWorkerClient(
