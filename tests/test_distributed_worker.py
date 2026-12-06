@@ -99,6 +99,7 @@ class DistributedWorkerTests(unittest.TestCase):
                 + ("Authorization: Bearer " + TOKEN + "\r\n").encode("ascii")
                 + b"Connection: close\r\n\r\n{}"
             )
+            conn.shutdown(socket.SHUT_WR)
             response = conn.recv(1024)
         self.assertIn(b"400 Bad Request", response)
         self.assertEqual(self.store.list_tasks(), [])
