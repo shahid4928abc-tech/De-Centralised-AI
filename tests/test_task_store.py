@@ -34,6 +34,31 @@ class TaskStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.store.transition(task["task_id"], "COMPLETED")
 
+    def test_knowledge_is_persisted_and_scoped(self):
+        entry = self.store.add_knowledge(
+            "Model routing", "Each agent uses its configured provider.",
+            namespace="architecture", source_node="NODE_A",
+            source_agent="NEXUS", confidence=0.9,
+        )
+        self.assertEqual(self.store.get_knowledge(entry["knowledge_id"])["content"],
+                         "Each agent uses its configured provider.")
+        self.assertEqual(len(self.store.list_knowledge(namespace="architecture")), 1)
+        self.assertEqual(self.store.list_knowledge(namespace="other"), [])
+
+    def test_knowledge_idempotency_and_conflict_detection(self):
+        knowledge_id = "e8d7b98a-41f4-48d1-b1d8-c86fd18f1c1d"
+        first = self.store.add_knowledge(
+            "Stable fact", "Original content", knowledge_id=knowledge_id
+        )
+        retry = self.store.add_knowledge(
+            "Stable fact", "Original content", knowledge_id=knowledge_id
+        )
+        self.assertEqual(first["knowledge_id"], retry["knowledge_id"])
+        with self.assertRaisesRegex(ValueError, "different content"):
+            self.store.add_knowledge(
+                "Stable fact", "Changed content", knowledge_id=knowledge_id
+            )
+
     def test_messages_and_artifacts_are_persisted(self):
         task = self.store.create_task("Prepare report")
         task_id = task["task_id"]
