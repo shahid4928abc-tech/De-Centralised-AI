@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     result TEXT,
-    error TEXT
+    error TEXT,
+    remote_request_key TEXT,
+    remote_request_hash TEXT
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -100,4 +102,12 @@ def connect(database_path: str = "./data/aether.db") -> sqlite3.Connection:
         connection.execute(
             "ALTER TABLE tasks ADD COLUMN parent_task_id TEXT REFERENCES tasks(task_id)"
         )
+    if "remote_request_key" not in task_columns:
+        connection.execute("ALTER TABLE tasks ADD COLUMN remote_request_key TEXT")
+    if "remote_request_hash" not in task_columns:
+        connection.execute("ALTER TABLE tasks ADD COLUMN remote_request_hash TEXT")
+    connection.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_remote_request_key "
+        "ON tasks(remote_request_key) WHERE remote_request_key IS NOT NULL"
+    )
     return connection
