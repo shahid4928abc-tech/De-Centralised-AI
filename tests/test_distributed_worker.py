@@ -166,6 +166,29 @@ class DistributedWorkerTests(unittest.TestCase):
         peer.sync_knowledge([entry])
         self.assertEqual(len(peer.list_knowledge(namespace="architecture")), 1)
 
+    def test_bidirectional_knowledge_sync_exchanges_records(self):
+        self.store.add_knowledge(
+            "Peer record", "Created on the worker node.",
+            namespace="shared", source_node="WORKER_B",
+        )
+        local = TaskStore(str(Path(self.temp.name) / "bidirectional.db"))
+        local.add_knowledge(
+            "Local record", "Created on the coordinator node.",
+            namespace="shared", source_node="COORDINATOR_A",
+        )
+        peer = RemoteWorkerClient(self.url, TOKEN)
+        result = peer.sync_store(local, namespace="shared")
+        self.assertEqual(result, {"pushed": 1, "pulled": 2})
+        records = local.list_knowledge(namespace="shared")
+        self.assertEqual(len(records), 2)
+        self.assertEqual(
+            {item["subject"] for item in records},
+            {"Peer record", "Local record"},
+        )
+        repeated = peer.sync_store(local, namespace="shared")
+        self.assertEqual(repeated["pushed"], 2)
+        self.assertEqual(len(local.list_knowledge(namespace="shared")), 2)
+
     def test_knowledge_can_be_pulled_from_peer_into_local_store(self):
         self.store.add_knowledge(
             subject="Peer finding",
