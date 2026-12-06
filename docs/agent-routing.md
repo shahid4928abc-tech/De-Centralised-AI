@@ -48,7 +48,7 @@ Do not put API keys in JSON. Put them in your local `.env` file or environment.
 Do not commit secrets.
 
 Local HTTP is accepted only for loopback addresses. Remote endpoints must use
-HTTPS. Remote providers are blocked unless the operator marks an endpoint
+HTTPS. Provider response bodies are capped at 2 MiB, and HTTP error details are capped at 2,000 bytes to bound memory use when endpoints misbehave. Remote providers are blocked unless the operator marks an endpoint
 `free: true` or explicitly enables paid APIs with
 `AETHER_ALLOW_PAID_APIS=true` and a positive `AETHER_API_BUDGET_USD`.
 
