@@ -2,6 +2,8 @@ import json
 import socket
 import tempfile
 import threading
+import urllib.error
+import urllib.request
 import unittest
 from pathlib import Path
 
@@ -105,11 +107,11 @@ class DistributedWorkerTests(unittest.TestCase):
             "Remote status task", remote_request_key="status-auth-001",
             remote_request_hash="a" * 64,
         )
-        request = __import__("urllib.request", fromlist=["Request"]).Request(
+        request = urllib.request.Request(
             self.url + "/v1/tasks/" + task["task_id"], method="GET"
         )
-        with self.assertRaises(__import__("urllib.error", fromlist=["HTTPError"]).HTTPError) as caught:
-            __import__("urllib.request", fromlist=["urlopen"]).urlopen(request, timeout=2)
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            urllib.request.urlopen(request, timeout=2)
         self.assertEqual(caught.exception.code, 401)
 
     def test_unauthenticated_request_is_rejected_before_body_is_read(self):
