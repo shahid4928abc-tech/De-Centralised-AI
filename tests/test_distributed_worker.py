@@ -166,6 +166,26 @@ class DistributedWorkerTests(unittest.TestCase):
         peer.sync_knowledge([entry])
         self.assertEqual(len(peer.list_knowledge(namespace="architecture")), 1)
 
+    def test_knowledge_can_be_pulled_from_peer_into_local_store(self):
+        self.store.add_knowledge(
+            subject="Peer finding",
+            content="Node B confirmed the storage migration.",
+            namespace="research",
+            source_node="NODE_B",
+            source_agent="ATLAS",
+            confidence=0.8,
+        )
+        local = TaskStore(str(Path(self.temp.name) / "local-replica.db"))
+        peer = RemoteWorkerClient(self.url, TOKEN)
+        result = peer.pull_knowledge(local, namespace="research")
+        self.assertEqual(result["pulled"], 1)
+        records = local.list_knowledge(namespace="research")
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["source_node"], "NODE_B")
+        self.assertEqual(records[0]["source_agent"], "ATLAS")
+        self.assertEqual(peer.pull_knowledge(local, namespace="research")["pulled"], 1)
+        self.assertEqual(len(local.list_knowledge(namespace="research")), 1)
+
     def test_knowledge_id_conflict_is_rejected(self):
         source = TaskStore(str(Path(self.temp.name) / "source-conflict.db"))
         entry = source.add_knowledge(
