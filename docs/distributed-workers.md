@@ -27,7 +27,7 @@ The task is persisted on the worker machine. The response includes its worker-si
 - Task requests are limited to 32 KiB; title, description, and agent identifiers have separate length limits.
 - Bearer authentication is checked before the request body is read.
 - Each connection has a 10-second socket timeout, and the server caps concurrent HTTP connections based on the configured worker concurrency.
-- The public \`/health\` endpoint intentionally does not require authentication and reveals only service health.
+- The public `/health` endpoint intentionally does not require authentication and reveals only service health.
 - Use a VPN or private network in addition to TLS and a strong random token.
 - Do not expose the worker port directly to the public internet.
 - Register dynamic specialist profiles on the worker machine before dispatching work to them.
