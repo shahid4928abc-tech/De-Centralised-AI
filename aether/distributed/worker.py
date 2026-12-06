@@ -136,6 +136,9 @@ class WorkerNode:
                 if not 1 <= length <= 32768:
                     self._send(413, {"error": "request_too_large_or_empty"})
                     return
+                if not self._authorized():
+                    self._send(401, {"error": "unauthorized"})
+                    return
                 try:
                     raw_body = self.rfile.read(length)
                 except (TimeoutError, OSError):
