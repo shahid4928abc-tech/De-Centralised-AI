@@ -4,7 +4,9 @@ import hmac
 import hashlib
 import ipaddress
 import json
+import re
 import ssl
+from urllib.parse import parse_qs, urlsplit
 import threading
 import uuid
 
@@ -99,13 +101,31 @@ class WorkerNode:
                 if self.path == "/health":
                     self._send(200, {"status": "ok", "service": "aether-worker"})
                     return
-                if not self.path.startswith("/v1/tasks/"):
+                parsed = urlsplit(self.path)
+                if parsed.path.startswith("/v1/inbox/"):
+                    if not self._authorized():
+                        self._send(401, {"error": "unauthorized"})
+                        return
+                    agent_id = parsed.path.removeprefix("/v1/inbox/")
+                    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{1,31}", agent_id):
+                        self._send(400, {"error": "invalid_agent_id"})
+                        return
+                    try:
+                        values = parse_qs(parsed.query).get("limit", ["50"])
+                        limit = int(values[0])
+                        messages = node.coordinator.store.get_inbox(agent_id, limit=limit)
+                    except (ValueError, TypeError):
+                        self._send(400, {"error": "invalid_inbox_limit"})
+                        return
+                    self._send(200, {"agent_id": agent_id.upper(), "messages": messages})
+                    return
+                if not parsed.path.startswith("/v1/tasks/") or parsed.query:
                     self._send(404, {"error": "not_found"})
                     return
                 if not self._authorized():
                     self._send(401, {"error": "unauthorized"})
                     return
-                task_id = self.path.removeprefix("/v1/tasks/")
+                task_id = parsed.path.removeprefix("/v1/tasks/")
                 try:
                     task_id = str(uuid.UUID(task_id))
                 except ValueError:
@@ -125,6 +145,113 @@ class WorkerNode:
                 })
 
             def do_POST(self):
+                if self.path.startswith("/v1/messages/"):
+                    if not self._authorized():
+                        self._send(401, {"error": "unauthorized"})
+                        return
+                    parts = self.path.strip("/").split("/")
+                    if len(parts) != 4 or parts[0] != "v1" or parts[1] != "messages":
+                        self._send(404, {"error": "not_found"})
+                        return
+                    try:
+                        message_id = str(uuid.UUID(parts[2]))
+                    except ValueError:
+                        self._send(404, {"error": "not_found"})
+                        return
+                    agent_id = self.headers.get("X-AETHER-Agent", "")
+                    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{1,31}", agent_id):
+                        self._send(400, {"error": "valid_agent_header_required"})
+                        return
+                    store = node.coordinator.store
+                    if parts[3] == "claim":
+                        message = store.claim_message(message_id, agent_id)
+                        if message is None:
+                            self._send(409, {"error": "message_unavailable"})
+                        else:
+                            self._send(200, {"message": message})
+                        return
+                    if parts[3] == "ack":
+                        changed = store.complete_message(message_id, agent_id)
+                    elif parts[3] == "release":
+                        changed = store.release_message(message_id, agent_id)
+                    else:
+                        self._send(404, {"error": "not_found"})
+                        return
+                    self._send(200 if changed else 409, {"updated": bool(changed)})
+                    return
+                if self.path == "/v1/messages":
+                    try:
+                        length = int(self.headers.get("Content-Length", "0"))
+                    except ValueError:
+                        self._send(400, {"error": "invalid_content_length"})
+                        return
+                    if not 1 <= length <= 32768:
+                        self._send(413, {"error": "request_too_large_or_empty"})
+                        return
+                    if not self._authorized():
+                        self._send(401, {"error": "unauthorized"})
+                        return
+                    try:
+                        raw_body = self.rfile.read(length)
+                    except (TimeoutError, OSError):
+                        self._send(408, {"error": "request_body_timeout"})
+                        return
+                    if len(raw_body) != length:
+                        self._send(400, {"error": "incomplete_request_body"})
+                        return
+                    try:
+                        payload = json.loads(raw_body.decode("utf-8"))
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        self._send(400, {"error": "invalid_json"})
+                        return
+                    allowed = {"message_id", "sender", "recipient", "message_type",
+                               "content", "task_id", "project_id"}
+                    if not isinstance(payload, dict) or set(payload) - allowed:
+                        self._send(400, {"error": "invalid_message_schema"})
+                        return
+                    sender, recipient = payload.get("sender"), payload.get("recipient")
+                    message_type, content = payload.get("message_type"), payload.get("content")
+                    if not all(isinstance(value, str) and value.strip()
+                               for value in (sender, recipient, message_type, content)):
+                        self._send(400, {"error": "message_fields_required"})
+                        return
+                    if (len(sender) > 64 or len(recipient) > 64 or
+                            len(message_type) > 40 or len(content.encode("utf-8")) > 16000):
+                        self._send(413, {"error": "message_fields_exceed_limits"})
+                        return
+                    try:
+                        message_id = str(uuid.UUID(payload.get("message_id") or str(uuid.uuid4())))
+                        task_id = payload.get("task_id")
+                        if task_id is not None:
+                            task_id = str(uuid.UUID(task_id))
+                    except (ValueError, TypeError, AttributeError):
+                        self._send(400, {"error": "invalid_message_or_task_id"})
+                        return
+                    project_id = payload.get("project_id", "aether")
+                    if not isinstance(project_id, str) or not project_id.strip() or len(project_id) > 100:
+                        self._send(400, {"error": "invalid_project_id"})
+                        return
+                    store = node.coordinator.store
+                    fields = (sender, recipient, message_type, content, task_id, project_id)
+                    existing = store.get_message(message_id)
+                    if existing and tuple(existing[k] for k in
+                            ("sender", "recipient", "message_type", "content", "task_id", "project_id")) != fields:
+                        self._send(409, {"error": "message_id_payload_conflict"})
+                        return
+                    result = store.add_message(
+                        sender, recipient, message_type, content, task_id,
+                        project_id, message_id,
+                    )
+                    stored = store.get_message(message_id)
+                    if tuple(stored[k] for k in
+                            ("sender", "recipient", "message_type", "content", "task_id", "project_id")) != fields:
+                        self._send(409, {"error": "message_id_payload_conflict"})
+                        return
+                    self._send(201 if result["inserted"] else 200, {
+                        "message_id": message_id, "inserted": result["inserted"],
+                        "created_at": stored["created_at"],
+                    })
+                    return
                 if self.path != "/v1/tasks":
                     self._send(404, {"error": "not_found"})
                     return
