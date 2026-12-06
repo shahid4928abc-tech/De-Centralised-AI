@@ -1,5 +1,6 @@
 """Client for authenticated remote AETHER worker nodes."""
 import json
+import uuid
 from urllib.parse import urlsplit
 import urllib.error
 import urllib.request
@@ -35,12 +36,15 @@ class RemoteWorkerClient:
 
     def submit_task(
         self, agent_id: str, title: str, description: str, priority: int = 0,
+        request_id: str | None = None,
     ) -> dict:
+        request_id = request_id or str(uuid.uuid4())
         payload = json.dumps({
             "agent_id": agent_id,
             "title": title,
             "description": description,
             "priority": priority,
+            "request_id": request_id,
         }).encode("utf-8")
         request = urllib.request.Request(
             self.base_url + "/v1/tasks",
@@ -59,3 +63,25 @@ class RemoteWorkerClient:
             raise RemoteWorkerError(f"Worker rejected the task ({exc.code}): {detail}") from exc
         except (urllib.error.URLError, ValueError) as exc:
             raise RemoteWorkerError(f"Remote task failed: {exc}") from exc
+
+    def get_task(self, task_id: str) -> dict:
+        """Fetch the latest status and result for a remote task."""
+        try:
+            normalized = str(uuid.UUID(task_id))
+        except (ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("Remote task ID must be a UUID.") from exc
+        request = urllib.request.Request(
+            self.base_url + "/v1/tasks/" + normalized,
+            headers={"Authorization": "Bearer " + self.token},
+            method="GET",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(4096).decode("utf-8", errors="replace")
+            raise RemoteWorkerError(
+                f"Worker rejected the status request ({exc.code}): {detail}"
+            ) from exc
+        except (urllib.error.URLError, ValueError) as exc:
+            raise RemoteWorkerError(f"Remote task status failed: {exc}") from exc
