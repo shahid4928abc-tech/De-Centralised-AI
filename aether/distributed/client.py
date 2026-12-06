@@ -72,9 +72,10 @@ class RemoteWorkerClient:
             "knowledge_id", "subject", "content", "namespace", "project_id",
             "source_node", "source_agent", "confidence", "expires_at",
         }
-        if set(entry) - allowed:
+        if set(entry) - (allowed | {"content_hash", "created_at"}):
             raise ValueError("Knowledge entry contains unsupported fields.")
-        payload = json.dumps(entry).encode("utf-8")
+        payload_entry = {key: entry[key] for key in allowed if key in entry}
+        payload = json.dumps(payload_entry).encode("utf-8")
         request = urllib.request.Request(
             self.base_url + "/v1/knowledge", data=payload,
             headers={"Content-Type": "application/json",
