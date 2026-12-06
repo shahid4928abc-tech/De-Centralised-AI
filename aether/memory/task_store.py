@@ -299,7 +299,10 @@ class TaskStore:
             if not isinstance(expires_at, str):
                 raise ValueError("Knowledge expiry must be an ISO timestamp.")
             try:
-                datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+                expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+                if expiry.tzinfo is None:
+                    expiry = expiry.replace(tzinfo=timezone.utc)
+                expires_at = expiry.astimezone(timezone.utc).isoformat()
             except ValueError as exc:
                 raise ValueError("Knowledge expiry must be an ISO timestamp.") from exc
         knowledge_id = str(uuid.UUID(knowledge_id)) if knowledge_id else str(uuid.uuid4())
