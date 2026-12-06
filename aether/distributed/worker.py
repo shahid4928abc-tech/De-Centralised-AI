@@ -232,6 +232,9 @@ class WorkerNode:
                         self._send(400, {"error": "invalid_project_id"})
                         return
                     store = node.coordinator.store
+                    if task_id is not None and store.get_task(task_id) is None:
+                        self._send(400, {"error": "unknown_task_reference"})
+                        return
                     fields = (sender, recipient, message_type, content, task_id, project_id)
                     existing = store.get_message(message_id)
                     if existing and tuple(existing[k] for k in
