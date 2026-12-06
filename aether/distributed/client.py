@@ -126,6 +126,31 @@ class RemoteWorkerClient:
             published += 1
         return {"published": published}
 
+    def pull_knowledge(
+        self, store, namespace: str | None = None,
+        project_id: str = "aether", since: str | None = None,
+        limit: int = 100,
+    ) -> dict:
+        """Import peer knowledge into a local TaskStore, preserving record IDs."""
+        entries = self.list_knowledge(
+            namespace=namespace, project_id=project_id, since=since, limit=limit
+        )
+        imported = 0
+        for entry in entries:
+            store.add_knowledge(
+                knowledge_id=entry["knowledge_id"],
+                subject=entry["subject"],
+                content=entry["content"],
+                namespace=entry["namespace"],
+                project_id=entry["project_id"],
+                source_node=entry["source_node"],
+                source_agent=entry["source_agent"],
+                confidence=entry["confidence"],
+                expires_at=entry["expires_at"],
+            )
+            imported += 1
+        return {"pulled": imported}
+
     def send_message(
         self, sender: str, recipient: str, message_type: str, content: str,
         task_id: str | None = None, project_id: str = "aether",
