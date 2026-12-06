@@ -1,5 +1,6 @@
 """Persistent task and collaboration store."""
 from datetime import datetime, timezone
+import hashlib
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -275,6 +276,83 @@ class TaskStore:
                 (message_id, agent_id.upper()),
             )
         return cursor.rowcount == 1
+
+    def add_knowledge(
+        self, subject: str, content: str, namespace: str = "shared",
+        project_id: str = "aether", source_node: str = "local",
+        source_agent: str = "NEXUS", confidence: float = 0.5,
+        expires_at: str | None = None, knowledge_id: str | None = None,
+    ) -> dict:
+        """Persist one immutable, idempotent knowledge record."""
+        values = (subject, content, namespace, project_id, source_node, source_agent)
+        if not all(isinstance(value, str) and value.strip() for value in values):
+            raise ValueError("Knowledge fields cannot be empty.")
+        if len(subject) > 200 or len(content.encode("utf-8")) > 16000:
+            raise ValueError("Knowledge subject or content exceeds its size limit.")
+        if len(namespace) > 80 or len(project_id) > 100 or len(source_node) > 100:
+            raise ValueError("Knowledge scope or source exceeds its size limit.")
+        if len(source_agent) > 64:
+            raise ValueError("Knowledge source agent exceeds its size limit.")
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+            raise ValueError("Knowledge confidence must be between 0 and 1.")
+        knowledge_id = str(uuid.UUID(knowledge_id)) if knowledge_id else str(uuid.uuid4())
+        content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        timestamp = now_utc()
+        fields = (project_id, namespace, subject, content, content_hash,
+                  source_node, source_agent, float(confidence), expires_at)
+        with self._connection() as db:
+            db.execute(
+                """INSERT OR IGNORE INTO knowledge_entries
+                   (knowledge_id, project_id, namespace, subject, content,
+                    content_hash, source_node, source_agent, confidence,
+                    created_at, expires_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (knowledge_id, *fields, timestamp),
+            )
+            row = db.execute(
+                "SELECT * FROM knowledge_entries WHERE knowledge_id = ?",
+                (knowledge_id,),
+            ).fetchone()
+        stored = dict(row) if row else None
+        if stored is None:
+            raise RuntimeError("Knowledge record could not be persisted.")
+        stored_fields = tuple(stored[key] for key in (
+            "project_id", "namespace", "subject", "content", "content_hash",
+            "source_node", "source_agent", "confidence", "expires_at",
+        ))
+        if stored_fields != fields:
+            raise ValueError("Knowledge ID already exists with different content.")
+        return stored
+
+    def get_knowledge(self, knowledge_id: str) -> dict | None:
+        with self._connection() as db:
+            row = db.execute(
+                "SELECT * FROM knowledge_entries WHERE knowledge_id = ?",
+                (knowledge_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_knowledge(
+        self, namespace: str | None = None, project_id: str = "aether",
+        since: str | None = None, limit: int = 100,
+    ) -> list[dict]:
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+            raise ValueError("Knowledge limit must be between 1 and 500.")
+        query = """SELECT * FROM knowledge_entries
+                   WHERE project_id = ?
+                   AND (expires_at IS NULL OR expires_at > ?)"""
+        params = [project_id, now_utc()]
+        if namespace:
+            query += " AND namespace = ?"
+            params.append(namespace)
+        if since:
+            query += " AND created_at > ?"
+            params.append(since)
+        query += " ORDER BY created_at, knowledge_id LIMIT ?"
+        params.append(limit)
+        with self._connection() as db:
+            rows = db.execute(query, params).fetchall()
+        return [dict(row) for row in rows]
 
     def add_artifact(self, task_id: str, name: str, content: str,
                      media_type: str = "text/plain") -> dict:
