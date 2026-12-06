@@ -94,6 +94,22 @@ class TaskStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def claim_remote_task(self, task_id: str, agent_id: str) -> dict | None:
+        """Atomically claim a newly-created remote task exactly once."""
+        with self._connection() as db:
+            cursor = db.execute(
+                """UPDATE tasks SET assigned_agent = ?, status = 'ASSIGNED',
+                   updated_at = ? WHERE task_id = ? AND status = 'PENDING'
+                   AND remote_request_key IS NOT NULL""",
+                (agent_id.strip().upper(), now_utc(), task_id),
+            )
+            if cursor.rowcount != 1:
+                return None
+            row = db.execute(
+                "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
     def get_task(self, task_id: str) -> dict | None:
         with self._connection() as db:
             row = db.execute(
